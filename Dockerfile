@@ -58,10 +58,12 @@ RUN corepack enable && pnpm build
 # better-sqlite3-multiple-ciphers ships prebuilds AND its full C++
 # source tree + object-file build tree (deps stage's implicit
 # node-gyp rebuild also produces build/Release/*.o artefacts).
-# Only `build/Release/better_sqlite3.node` is loaded via
-# lib/binding.js at runtime — everything else is dead weight
-# (~40 MB). The `find -not -name` filters keep just that one
-# file per directory.
+# At runtime lib/binding.js loads `prebuilds/<linuxmusl>-<arch>.node`
+# first and only falls back to `build/Release/better_sqlite3.node`.
+# Since 0.366 package.json's `pnpm.neverBuiltDependencies` skips the
+# rebuild, so `build/` normally doesn't exist; when it does (older
+# lockfile / manual rebuild) the `find -not -name` filters keep just
+# the one `.node` file.
 #
 # pnpm's strict node-linker makes ./node_modules/better-sqlite3
 # a symlink into .pnpm/<pkg>@<ver>/node_modules/...; `find` and
@@ -73,14 +75,16 @@ RUN corepack enable && pnpm build
 # Only the standalone bundle ships sharp at runtime, so that's the
 # only path we need to slim.
 RUN set -e \
- && find ./node_modules/better-sqlite3/build \
-      -mindepth 1 -maxdepth 1 \
-      -not -name 'Release' \
-      -exec rm -rf {} + \
- && find ./node_modules/better-sqlite3/build/Release \
-      -mindepth 1 -maxdepth 1 \
-      -not -name 'better_sqlite3.node' \
-      -exec rm -rf {} + \
+ && if [ -d ./node_modules/better-sqlite3/build ]; then \
+      find ./node_modules/better-sqlite3/build \
+        -mindepth 1 -maxdepth 1 \
+        -not -name 'Release' \
+        -exec rm -rf {} + ; \
+      find ./node_modules/better-sqlite3/build/Release \
+        -mindepth 1 -maxdepth 1 \
+        -not -name 'better_sqlite3.node' \
+        -exec rm -rf {} + ; \
+    fi \
  && rm -rf ./node_modules/better-sqlite3/src \
            ./node_modules/better-sqlite3/deps \
            ./node_modules/better-sqlite3/binding.gyp \

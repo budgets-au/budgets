@@ -9,6 +9,68 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
+## 0.366.0 — 2026-12-17
+
+### Security
+- **Next.js 16.3.0 → 16.4.6.** This clears every open Next.js
+  advisory (5 critical, 2 high, 8 moderate, 1 low), the newest of
+  which is fixed in 16.4.5. It stays on the 16.4 line rather than
+  jumping to 16.5 in a security release. `eslint-config-next`
+  moves in step.
+- **Dependency security overrides were never being applied.** The
+  `overrides` block added in 0.315 lived in `pnpm-workspace.yaml`,
+  but the pinned pnpm 9 only reads settings from `package.json`'s
+  `pnpm` field (workspace-file settings arrived in pnpm 10.5). The
+  lockfile never contained an `overrides` section, so every pin
+  was silently ignored while alerts piled up. The overrides now
+  live in `package.json` and are recorded in the lockfile.
+  - Floors are raised to each patched version, as caret ranges
+    within the current major, so a pin can't jump to a breaking
+    major. Covered: vite, fast-uri, ip-address, hono,
+    @hono/node-server, @modelcontextprotocol/sdk, brace-expansion
+    (1.x and 5.x), qs, proxy-addr, cross-spawn, js-yaml, undici,
+    systeminformation, body-parser, semver (6.x and 7.x),
+    postcss-selector-parser, source-map-js, sharp, vue (via
+    @scalar), @ai-sdk/provider-utils and zod 4.
+  - `minimatch` 10 → 11 and `glob` 13 → 14 have no patch on their
+    current majors, so they move up a major (dev/test tooling
+    only).
+  - The old `esbuild` 0.18 copy inside drizzle-kit is now patched
+    too; `drizzle-kit check` still passes.
+  - The never-applied `picomatch >=4` pin was dropped: it isn't
+    flagged, and it would have broken micromatch's picomatch 2.
+- **Direct bumps:** zod ^4.6.7, vitest and @vitest/coverage-v8
+  ^4.1.12 (latest 4.x, not the 5.0 major), shadcn CLI ^4.24.1
+  (drops its zod 3 dependency), and vite ^8.4.4 as an explicit dev
+  dependency, so vitest and the React plugin stop resolving an old
+  8.2.1 peer.
+- **Result:** `pnpm audit` went from 115 findings (8 critical, 33
+  high) to **0**.
+
+### Changed
+- **The SQLCipher driver is no longer rebuilt from source on
+  install** (`pnpm.neverBuiltDependencies`). Its loader always uses
+  the shipped prebuilt binary first (`prebuilds/linuxmusl-<arch>.node`
+  in the image), so the compiled copy was dead weight. The rebuild
+  also failed outright on machines without node-gyp. The Dockerfile's
+  driver-trimming step now tolerates the missing `build/` folder.
+- **ESLint ignores `.next-e2e/` and `.coverage/`.** These hold e2e
+  build output and coverage reports; linting them added about 4,100
+  spurious errors. The 59 existing lint errors in `src/` are
+  unchanged by this release (same plugin versions) and remain to be
+  cleaned up separately.
+
+### Verified
+- `pnpm tsc --noEmit` clean, `pnpm build` clean on Next 16.4.6.
+- `pnpm test`: 884 passed, 0 failed.
+- Playwright against the production build: 58 passed, including
+  all page and report-tab smoke tests, receipts, dashboard widgets,
+  unlock rate-limiting, proxy auth, user management and
+  backup/restore.
+- The 16.4 upgrade notes in the bundled docs were reviewed; neither
+  breaking change (`experimental.appNewScrollHandler` removed,
+  `import.meta.glob` base paths) applies here.
+
 ## 0.365.0 — 2026-11-01
 
 ### Added

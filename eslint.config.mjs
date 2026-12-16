@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Build output from the Playwright rig (separate distDir) and coverage.
+    ".next-e2e/**",
+    ".coverage/**",
   ]),
 ]);
 

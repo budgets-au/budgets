@@ -9,7 +9,11 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
-## 0.366.0 — 2026-12-17
+## 0.366.0 — 2026-12-17 — maintenance release
+
+Maintenance release: security and dependency updates only. No feature
+or behaviour changes and no database migrations, so it's safe to
+deploy over 0.365.0 as-is.
 
 ### Security
 - **Next.js 16.3.0 → 16.4.6.** This clears every open Next.js
@@ -70,6 +74,23 @@ runs `npm ci` survives version bumps and rebuilds in seconds.
 - The 16.4 upgrade notes in the bundled docs were reviewed; neither
   breaking change (`experimental.appNewScrollHandler` removed,
   `import.meta.glob` base paths) applies here.
+- **Container verified before publishing.** I built the image and
+  ran it against an empty data volume with `SQLITE_KEY`:
+  - it auto-unlocked and applied all 23 migrations;
+  - the DB file is encrypted (no plaintext SQLite header), so the
+    prebuilt SQLCipher driver loads on Alpine;
+  - the admin could sign in, Schema check reported 23 of 23 with no
+    errors, and the attachments store reported writable;
+  - a receipt uploaded, was encrypted to disk and read back
+    byte-for-byte;
+  - `/dashboard`, `/transactions`, `/scheduled` and `/reports` all
+    returned 200 with no page errors.
+- **Fixed before release:** the first image build failed with
+  `ERR_PNPM_OUTDATED_LOCKFILE`. The `vite` override (`^8.2.5`) also
+  rewrote the direct `vite` dependency (`^8.4.4`), so a strict
+  `--frozen-lockfile` install saw a mismatch. The override now
+  matches the direct range, and a frozen install passes from a clean
+  copy of `package.json` + `pnpm-lock.yaml`, as in the Docker build.
 
 ## 0.365.0 — 2026-11-01
 

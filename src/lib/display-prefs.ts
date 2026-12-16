@@ -103,6 +103,9 @@ export interface DisplayPrefs {
    * tag). Default true so upgraders see no change; hide to
    * declutter the report when tags aren't in daily use. */
   cashflowShowTaggedViews: boolean;
+  /** Cashflow report column granularity: calendar month / quarter / year,
+   *  or Australian financial-year quarter / year (FY ends 30 June). */
+  cashflowPeriod: "month" | "quarter" | "year" | "fyQuarter" | "fy";
   /** Sankey diagram scope on Reports → Sankey. */
   reportsSankeyScope: "all" | "income" | "expenses";
   /** Per-report toggle: when true, drops transfer-typed categories
@@ -315,6 +318,7 @@ export const DISPLAY_PREFS_DEFAULT: DisplayPrefs = {
   cashflowShowHidden: false,
   cashflowEnabledTagIds: [],
   cashflowShowTaggedViews: true,
+  cashflowPeriod: "month",
   reportsSankeyScope: "all",
   cashflowHideTransfers: true,
   sankeyHideTransfers: true,
@@ -623,6 +627,7 @@ export function parseDisplayPrefs(raw: string | null | unknown): DisplayPrefs {
     cashflowShowHidden: bool("cashflowShowHidden"),
     cashflowEnabledTagIds: stringArray("cashflowEnabledTagIds"),
     cashflowShowTaggedViews: bool("cashflowShowTaggedViews"),
+    cashflowPeriod: pickEnum("cashflowPeriod", ["month", "quarter", "year", "fyQuarter", "fy"] as const),
     reportsSankeyScope: pickEnum(
       "reportsSankeyScope",
       ["all", "income", "expenses"] as const,

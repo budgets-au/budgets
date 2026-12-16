@@ -125,7 +125,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(opt.value)}
             title={opt.title}
             className={cn(
-              "transition-colors",
+              "transition-colors whitespace-nowrap",
               size === "compact" ? "px-2 py-0.5" : "px-2.5 py-1",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-inset",
               selected

@@ -9,6 +9,52 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
+## 0.367.0 — 2026-12-17
+
+### Added
+- **Cashflow report: Month / Quarter / Year / FY quarter / FY
+  columns.** A new "Columns" control in the report's filter bar rolls
+  the monthly columns up into calendar quarters and years, or into
+  Australian financial-year quarters and years (FY ends 30 June; FY26
+  runs Jul 2025 – Jun 2026; FY quarter 1 is Jul–Sep).
+  - Income, expenses, subtotals, tagged views, transaction counts and
+    the Plan/Diff columns are summed per period. Closing balance is
+    the balance at the end of each period.
+  - The average column follows the choice (Avg/mo, Avg/qtr, Avg/yr).
+  - The column containing today is highlighted.
+  - A period that the report's date range cuts short is marked `*`,
+    with a tooltip explaining it.
+  - Clicking a cell opens that period's transactions, clipped to the
+    report's date range so the list always matches the figure.
+  - The choice is saved as a display preference (`cashflowPeriod`),
+    so it follows you across devices.
+  - The API is unchanged: the roll-up happens client-side in
+    `src/lib/reports/cashflow-periods.ts` (pure, unit-tested).
+
+### Fixed
+- Segmented-control labels no longer wrap onto two lines on narrow
+  screens (e.g. "FY qtr" on a phone).
+
+### Verified
+- `pnpm tsc --noEmit` clean, `pnpm build` clean, `pnpm test`: 900
+  passed, 0 failed. 16 new unit tests cover the period keys (FY
+  boundary at 30 June), date ranges (leap year, clipping to the
+  window), labels, and the roll-up of every month-keyed field
+  (amounts, counts, plan, totals, closing balances, partial flags).
+- New e2e spec `cashflow-periods.spec.ts`. Together with the existing
+  `reports-tabs`, `pages-smoke` and `transfer-confirm-cashflow` specs:
+  29 passed on the production build.
+- In the running app, with seeded expenses of $100–$800 across May
+  2025 – Aug 2026:
+  - every mode's columns matched the hand-computed sums (e.g. FY26 =
+    $2,500), and the total stayed $3,600 in every mode;
+  - closing balances were correct per period;
+  - partial periods showed `*`;
+  - drilling into Q2 '25 and FY25 opened exactly the matching two
+    transactions;
+  - the setting persisted across a reload;
+  - the layout checked out on desktop and on an iPhone 13 viewport.
+
 ## 0.366.0 — 2026-12-17 — maintenance release
 
 Maintenance release: security and dependency updates only. No feature

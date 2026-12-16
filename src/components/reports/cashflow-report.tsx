@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state-mess
 import { useSwrJson } from "@/hooks/use-swr-json";
 import { useToggleSet } from "@/hooks/use-toggle-set";
 import Link from "next/link";
-import { format, parseISO, endOfMonth } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { ChevronDown, ChevronRight, Eye, EyeOff, Plus, Tag } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -15,6 +15,13 @@ import { TableScroller } from "@/components/ui/table-scroller";
 import { useDisplayPrefs } from "@/hooks/use-display-prefs";
 import { numFmt } from "@/lib/utils";
 import type { CashflowReport as CashflowData, CashflowCategory } from "@/app/api/reports/cashflow/route";
+import {
+  CASHFLOW_PERIODS,
+  periodKey,
+  periodRange,
+  rollupCashflow,
+  type CashflowPeriod,
+} from "@/lib/reports/cashflow-periods";
 import { CashflowCellDialog, type CashflowCellQuery } from "./cashflow-cell-dialog";
 import { buildVirtualRowsByTag } from "@/lib/reports/virtual-rows";
 import { buildCategoryPathStringMap } from "@/lib/category-path";
@@ -273,16 +280,6 @@ function HideEye({ catId, isHidden }: { catId: string; isHidden: boolean }) {
       {isHidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
     </button>
   );
-}
-
-function monthRange(m: string): { from: string; to: string; label: string } {
-  const start = `${m}-01`;
-  const startDate = parseISO(start);
-  return {
-    from: start,
-    to: format(endOfMonth(startDate), "yyyy-MM-dd"),
-    label: format(startDate, "MMM ''yy"),
-  };
 }
 
 function totalRangeLabel(from: string, to: string): string {
@@ -887,7 +884,7 @@ function ParentHeaderRow({
   const open = useCellOpener();
   const openMonth = open && categoryIdForCell
     ? (m: string) => {
-        const r = monthRange(m);
+        const r = periodRange(m);
         open({
           categoryId: categoryIdForCell,
           includeChildren: true,
@@ -995,7 +992,7 @@ function SubParentHeaderRow({
   const open = useCellOpener();
   const openMonth = open
     ? (m: string) => {
-        const r = monthRange(m);
+        const r = periodRange(m);
         open({
           categoryId: sub.parentId,
           includeChildren: true,
@@ -1107,7 +1104,7 @@ function LeafRow({
   const open = useCellOpener();
   const openMonth = open
     ? (m: string) => {
-        const r = monthRange(m);
+        const r = periodRange(m);
         open({
           categoryId: cellCategoryId,
           from: r.from,
@@ -1332,7 +1329,7 @@ function VirtualTagMemberRow({
   const openMonth =
     open && cat
       ? (m: string) => {
-          const r = monthRange(m);
+          const r = periodRange(m);
           open({
             categoryId: catId,
             from: r.from,
@@ -1657,6 +1654,8 @@ export function CashflowReport({
   const showDiff = planMode === "diff";
   const showHidden = displayPrefs.cashflowShowHidden;
   const showTaggedViews = displayPrefs.cashflowShowTaggedViews;
+  const period = displayPrefs.cashflowPeriod;
+  const periodMeta = CASHFLOW_PERIODS.find((p) => p.value === period) ?? CASHFLOW_PERIODS[0];
   const excludedIds = displayPrefs.cashflowExcludedCatIds;
   const hideTransfers = displayPrefs.cashflowHideTransfers;
 
@@ -1693,6 +1692,14 @@ export function CashflowReport({
     set: setCollapsedSubs,
   } = useToggleSet();
   const [cellQuery, setCellQuery] = useState<CashflowCellQuery | null>(null);
+  // A quarter / year column can extend past the report window; keep the
+  // drill-down inside it so the list matches the cell's figure.
+  const openCellInWindow = (q: CashflowCellQuery) =>
+    setCellQuery({
+      ...q,
+      from: q.from && q.from < from ? from : q.from,
+      to: q.to && q.to > to ? to : q.to,
+    });
 
   const opts: ColOpts = { showCounts, showAvg, showPlan, showDiff, monthAxis };
 
@@ -1791,8 +1798,11 @@ export function CashflowReport({
     return <EmptyState>No data for this period.</EmptyState>;
   }
 
-  const { months, income, expenses, closingBalance } = data;
-  const thisMonth = format(new Date(), "yyyy-MM");
+  // Quarter / year / FY columns are a client-side roll-up of the monthly
+  // response; everything below works on period keys unchanged.
+  const view = rollupCashflow(data, period);
+  const { months, income, expenses, closingBalance } = view;
+  const thisMonth = periodKey(format(new Date(), "yyyy-MM"), period);
   // Per-month columns disappear entirely when monthAxis is off
   // (Category tab). Only the row-end aggregates contribute then.
   const monthCols = monthAxis ? months.length : 0;
@@ -1889,7 +1899,7 @@ export function CashflowReport({
   const collapse: CollapseState = { collapsedGps, collapsedSubs, onToggleGp: toggleGp, onToggleSub: toggleSub };
 
   return (
-    <CellOpenerContext.Provider value={setCellQuery}>
+    <CellOpenerContext.Provider value={openCellInWindow}>
     <HideToggleContext.Provider value={{ isHidden: (id) => excludedSet.has(id), toggle: toggleHideCat }}>
     <TagContext.Provider value={tagCtxValue}>
     <ColOptsContext.Provider value={opts}>
@@ -1907,6 +1917,20 @@ export function CashflowReport({
         </button>
 
         <div className="flex items-center gap-4">
+        {monthAxis && (
+          <SegmentedControl<CashflowPeriod>
+            label="Columns"
+            value={period}
+            onChange={(p) => setPref("cashflowPeriod", p)}
+            options={[
+              { value: "month", label: "Month" },
+              { value: "quarter", label: "Quarter", title: "Calendar quarters (Jan–Mar …)" },
+              { value: "year", label: "Year", title: "Calendar years" },
+              { value: "fyQuarter", label: "FY qtr", title: "Financial-year quarters (Jul–Sep …)" },
+              { value: "fy", label: "FY", title: "Financial years (Jul–Jun)" },
+            ]}
+          />
+        )}
         <SegmentedControl<TotalsLevel>
           label="Subtotals"
           value={totalsLevel}
@@ -1920,8 +1944,8 @@ export function CashflowReport({
 
         {/* Show avg toggle */}
         <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">Avg/mo</span>
-          <Switch checked={showAvg} onCheckedChange={toggleShowAvg} aria-label="Show monthly average column" />
+          <span className="text-xs text-muted-foreground">{periodMeta.avgLabel}</span>
+          <Switch checked={showAvg} onCheckedChange={toggleShowAvg} aria-label="Show average-per-column column" />
         </div>
 
         {/* Plan three-way: Off | Plan | Diff. Plan shows the budget+
@@ -2039,7 +2063,14 @@ export function CashflowReport({
                       m === thisMonth ? "bg-indigo-500/15 print:bg-transparent text-indigo-600 dark:text-indigo-400" : "bg-muted"
                     }`}
                   >
-                    {format(parseISO(`${m}-01`), "MMM ''yy")}
+                    {view.partial.has(m) ? (
+                      <span title={`Partial ${periodMeta.label.toLowerCase()}: only the months inside the selected date range are included`}>
+                        {periodRange(m).label}
+                        <span aria-hidden className="text-muted-foreground">*</span>
+                      </span>
+                    ) : (
+                      periodRange(m).label
+                    )}
                   </th>
                   {showDiff && (
                     <th className={`text-right px-2 py-2 font-medium text-[10px] text-muted-foreground/70 uppercase tracking-wider whitespace-nowrap border-l border-border sticky top-0 z-20 shadow-[inset_0_-1px_0_0_var(--border)] ${m === thisMonth ? "bg-indigo-500/10 print:bg-transparent" : "bg-muted"}`}>
@@ -2061,7 +2092,7 @@ export function CashflowReport({
             )}
             {showAvg && (
               <th className="text-right px-3 py-2 font-semibold whitespace-nowrap w-[80px] text-muted-foreground bg-muted sticky top-0 z-20 shadow-[inset_0_-1px_0_0_var(--border)] border-l border-border">
-                Avg/mo
+                {periodMeta.avgLabel}
               </th>
             )}
             {showPlan && (

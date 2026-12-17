@@ -9,43 +9,6 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
-## 0.368.0 — 2026-12-18
-
-### Changed
-- **Database switcher moved into its own "Database" panel at the top
-  of the sidebar navigation.** It used to sit in the logo header,
-  with "Create new database…" tucked away at the bottom of its
-  dropdown. The new panel matches the Accounts section's style:
-  - a **DATABASE** heading;
-  - a visible **+ Create new database** button beside the heading;
-  - the switcher pill underneath, whose dropdown now just lists and
-    switches databases.
-
-  The logo header is back to just the logo and name. On phones, the
-  panel sits at the top of the slide-out menu.
-- **The create button is admin-only, matching the server.** Creating
-  a database was already admin-gated on `POST /api/databases`, so a
-  visible button would only have failed for members.
-  `GET /api/databases` now returns `canCreate`, and the panel hides
-  the button for everyone else.
-
-### Verified
-- `pnpm tsc --noEmit` clean, `pnpm build` clean, `pnpm test`: 900
-  passed, 0 failed. No lint findings on changed lines.
-- Playwright against the production build:
-  - the multi-DB switcher round-trip in `monkey-goals` (updated for
-    the new button) passed: it creates a database via the panel,
-    lands on it, and switches back;
-  - `pages-smoke`, `user-management`, `unlock-rate-limit` and
-    `proxy-auth-dispatch`: 19 passed.
-- In the running app:
-  - as an admin, the panel sits above the first nav link; "Holiday
-    fund" was created via the + and became active; the dropdown
-    switched back to Default via `/unlock`;
-  - a member account sees the panel and switcher but no + button;
-  - on an iPhone 13, the panel shows at the top of the slide-out
-    menu.
-
 ## 0.367.0 — 2026-12-17
 
 ### Added

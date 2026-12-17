@@ -8,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -20,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { HIT_AREA } from "@/lib/ui/hit-area";
 
 
 interface DbProfile {
@@ -36,13 +36,11 @@ interface DatabasesResponse {
   activeProfileId: string;
   activeProfile: DbProfile;
   unlocked: boolean;
-  canCreate?: boolean;
 }
 
-/** Sidebar "Database" panel, at the top of the navigation: a heading with
- *  a visible create button (admins only — creation is admin-gated on the
- *  server) above a compact pill showing the active profile, which expands
- *  to a dropdown listing every registered profile.
+/** Sidebar database switcher. Compact pill that surfaces the active
+ *  profile's label + a chevron; expands to a dropdown listing every
+ *  registered profile + a "Create new database" entry.
  *
  *  Picking another profile POSTs to `/api/databases/switch` (which
  *  locks the current connection + writes the new active pointer to
@@ -58,16 +56,14 @@ export function DatabaseSwitcher() {
 
   if (!data) {
     return (
-      <DatabasePanelFrame>
-        <button
-          type="button"
-          className="flex w-full items-center gap-2 rounded-md border border-input bg-background px-2 py-1.5 text-xs text-muted-foreground"
-          disabled
-        >
-          <DatabaseIcon className="h-3.5 w-3.5" />
-          <span className="truncate">Loading…</span>
-        </button>
-      </DatabasePanelFrame>
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 rounded-md border border-input bg-background px-2 py-1.5 text-xs text-muted-foreground"
+        disabled
+      >
+        <DatabaseIcon className="h-3.5 w-3.5" />
+        <span className="truncate">Loading…</span>
+      </button>
     );
   }
 
@@ -91,25 +87,11 @@ export function DatabaseSwitcher() {
   }
 
   return (
-    <DatabasePanelFrame
-      action={
-        data.canCreate ? (
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            title="Create new database"
-            aria-label="Create new database"
-            className={`${HIT_AREA} inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground transition-colors`}
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-        ) : null
-      }
-    >
+    <>
       <DropdownMenu>
         <DropdownMenuTrigger
           className="flex w-full items-center gap-2 rounded-md border border-input bg-background px-2 py-1.5 text-xs hover:bg-muted transition-colors text-left"
-          title="Active database — click to switch"
+          title="Active database — click to switch or create another"
         >
           <DatabaseIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <span className="flex-1 truncate font-medium">
@@ -161,6 +143,11 @@ export function DatabaseSwitcher() {
               </DropdownMenuItem>
             );
           })}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => setCreateOpen(true)}>
+            <Plus className="h-3.5 w-3.5 mr-2" />
+            <span>Create new database…</span>
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <CreateDatabaseDialog
@@ -176,27 +163,7 @@ export function DatabaseSwitcher() {
           router.refresh();
         }}
       />
-    </DatabasePanelFrame>
-  );
-}
-
-function DatabasePanelFrame({
-  action,
-  children,
-}: {
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <section aria-label="Database" className="px-3">
-      <div className="flex items-center justify-between px-3 mb-1.5 min-h-6">
-        <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-          Database
-        </p>
-        {action}
-      </div>
-      <div className="px-3">{children}</div>
-    </section>
+    </>
   );
 }
 

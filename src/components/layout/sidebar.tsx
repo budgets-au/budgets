@@ -169,9 +169,10 @@ export function Sidebar() {
               <X className="h-5 w-5" />
             </button>
           </div>
-          <DatabaseSwitcher />
         </div>
         <nav className="flex-1 py-4 overflow-y-auto">
+          <DatabaseSwitcher />
+          <div className="mx-3 my-3 border-t" />
           {visibleNav.map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return (

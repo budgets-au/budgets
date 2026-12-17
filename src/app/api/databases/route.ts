@@ -34,6 +34,9 @@ export async function GET(request: Request) {
     activeProfileId: reg.activeProfileId,
     activeProfile: pick(getActiveProfile()),
     unlocked: isUnlocked(),
+    // Creating a database is admin-only (POST below); the sidebar hides its
+    // create button otherwise.
+    canCreate: admin,
   });
 }
 

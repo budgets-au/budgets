@@ -1734,9 +1734,8 @@ test.describe("smart monkey: goal-driven crawl", () => {
    *
    * Five UI/API legs (wrapped in `try/finally` so a partial-fail
    * still attempts cleanup):
-   *   1. Click switcher trigger → dropdown opens (presence of
-   *      "Create new database…" entry confirms).
-   *   2. Click "Create new database…" menu item → dialog opens.
+   *   1. The Database panel's switcher pill is visible.
+   *   2. Click the panel's "Create new database" button → dialog opens.
    *      THIS is the regression catch point — if onSelect/onClick
    *      is back, the click is silent and the dialog never opens.
    *   3. Fill label + passphrase + confirm passphrase → Create.
@@ -1788,16 +1787,15 @@ test.describe("smart monkey: goal-driven crawl", () => {
         .catch(() => {});
       await page.waitForTimeout(400);
 
-      // Leg 1 + 2: open dropdown, click "Create new database…".
-      // The trigger is the sidebar pill with title="Active database…".
+      // Leg 1 + 2: the sidebar's Database panel (0.368+) shows the
+      // switcher pill plus a visible "Create new database" button.
       const trigger = page.locator(
         'button[title^="Active database"]',
       );
       await expect(trigger).toBeVisible({ timeout: 5_000 });
-      await trigger.click();
-      const createMenuItem = page.getByText("Create new database…");
-      await expect(createMenuItem).toBeVisible({ timeout: 3_000 });
-      await createMenuItem.click();
+      const createButton = page.getByRole("button", { name: "Create new database" });
+      await expect(createButton).toBeVisible({ timeout: 3_000 });
+      await createButton.click();
 
       // Leg 3: fill dialog + Create. The dialog has Label,
       // Passphrase, Confirm passphrase + a Create button.

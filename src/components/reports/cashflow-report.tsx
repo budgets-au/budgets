@@ -13,7 +13,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { FilterBar } from "@/components/ui/filter-bar";
 import { TableScroller } from "@/components/ui/table-scroller";
 import { useDisplayPrefs } from "@/hooks/use-display-prefs";
-import { numFmt } from "@/lib/utils";
+import { cn, numFmt } from "@/lib/utils";
 import type { CashflowReport as CashflowData, CashflowCategory } from "@/app/api/reports/cashflow/route";
 import {
   CASHFLOW_PERIODS,
@@ -1452,6 +1452,45 @@ function TotalsRow({
   );
 }
 
+/** One line of the Joint section. Same column layout as TotalsRow, lighter
+ *  styling; values are signed like the bank (spending in parentheses). */
+function JointRow({
+  label, months, values, thisMonth, strong, indent,
+}: {
+  label: string;
+  months: string[];
+  values: Record<string, number>;
+  thisMonth: string;
+  strong?: boolean;
+  indent?: boolean;
+}) {
+  const opts = useColOpts();
+  const total = Math.round(Object.values(values).reduce((s, v) => s + v, 0) * 100) / 100;
+  const avg = months.length > 0 ? total / months.length : undefined;
+  const dash = <td className="pl-3 pr-1.5 py-1.5 text-right text-muted-foreground/50 tabular-nums bg-muted/40 border-l border-border">—</td>;
+  return (
+    <tr className={cn("border-t border-border/60", strong ? "font-medium" : "text-muted-foreground")}>
+      <td className={cn("py-1.5 text-sm sticky left-0 z-10 bg-background whitespace-nowrap", indent ? "pl-8 pr-3" : "px-3")}>
+        {label}
+      </td>
+      {opts.monthAxis &&
+        months.map((m) => (
+          <Fragment key={m}>
+            {opts.showPlan && <td className={`px-2 py-1.5 border-l border-border ${m === thisMonth ? "bg-indigo-500/10 print:bg-transparent" : ""}`} />}
+            <AmountCell value={values[m]} colHighlight={m === thisMonth} mode="net" borderLeft={!opts.showPlan} />
+            {opts.showDiff && <td className={`px-2 py-1.5 bg-muted/40 border-l border-border ${m === thisMonth ? "bg-indigo-500/10 print:bg-transparent" : ""}`} />}
+            {opts.showCounts && <td className={`px-2 py-1.5 ${m === thisMonth ? "bg-indigo-500/10 print:bg-transparent" : ""}`} />}
+          </Fragment>
+        ))}
+      <AmountCell value={total} mode="net" computed />
+      {opts.showCounts && <td className="px-2 py-1.5 bg-muted/40 border-l border-border" />}
+      {opts.showAvg && <AmountCell value={avg} mode="net" muted computed />}
+      {opts.showPlan && dash}
+      {opts.showDiff && dash}
+    </tr>
+  );
+}
+
 type TotalsLevel = "grandparent" | "parent" | "none";
 
 interface ColOpts {
@@ -1655,6 +1694,7 @@ export function CashflowReport({
   const showHidden = displayPrefs.cashflowShowHidden;
   const showTaggedViews = displayPrefs.cashflowShowTaggedViews;
   const period = displayPrefs.cashflowPeriod;
+  const showJoint = displayPrefs.cashflowShowJoint;
   const periodMeta = CASHFLOW_PERIODS.find((p) => p.value === period) ?? CASHFLOW_PERIODS[0];
   const excludedIds = displayPrefs.cashflowExcludedCatIds;
   const hideTransfers = displayPrefs.cashflowHideTransfers;
@@ -1802,6 +1842,7 @@ export function CashflowReport({
   // response; everything below works on period keys unchanged.
   const view = rollupCashflow(data, period);
   const { months, income, expenses, closingBalance } = view;
+  const jointGroups = (view.joint ?? []).filter((j) => j.count > 0);
   const thisMonth = periodKey(format(new Date(), "yyyy-MM"), period);
   // Per-month columns disappear entirely when monthAxis is off
   // (Category tab). Only the row-end aggregates contribute then.
@@ -2017,6 +2058,18 @@ export function CashflowReport({
           </div>
         )}
 
+        {/* Joint groups — only when a joint transaction falls in the window. */}
+        {jointGroups.length > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Joint</span>
+            <Switch
+              checked={showJoint}
+              onCheckedChange={(v) => setPref("cashflowShowJoint", v)}
+              aria-label="Show the joint section"
+            />
+          </div>
+        )}
+
         </div>
       </FilterBar>
     {/* Inner scroll container so the table's `thead` can sticky to
@@ -2163,6 +2216,29 @@ export function CashflowReport({
                   from={from}
                   to={to}
                 />
+              ))}
+            </>
+          )}
+
+          {/* ── JOINT ── per group: the full amount (already in the totals
+              above), the operator's share and the others' share. */}
+          {showJoint && jointGroups.length > 0 && (
+            <>
+              <SectionHeader label="Joint (excluded from totals)" cols={totalCols} />
+              {jointGroups.map((j) => (
+                <Fragment key={j.id}>
+                  <JointRow label={j.name} months={months} values={j.byMonth} thisMonth={thisMonth} strong />
+                  <JointRow label="Your share" months={months} values={j.shareByMonth} thisMonth={thisMonth} indent />
+                  <JointRow
+                    label="Others' share"
+                    months={months}
+                    values={Object.fromEntries(
+                      Object.entries(j.byMonth).map(([m, v]) => [m, Math.round((v - (j.shareByMonth[m] ?? 0)) * 100) / 100]),
+                    )}
+                    thisMonth={thisMonth}
+                    indent
+                  />
+                </Fragment>
               ))}
             </>
           )}

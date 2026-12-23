@@ -275,6 +275,24 @@ export const importLogs = sqliteTable("import_logs", {
 
 // ─── Transactions ─────────────────────────────────────────────────────────────
 
+// ─── Joint groups ─────────────────────────────────────────────────────────────
+// A named set of people sharing costs (a share house, a partnership). A
+// transaction marked joint points at a group and records how many people it
+// is split between; reports show the full amount, the operator's share
+// (amount ÷ split) and what the others owe.
+export const jointGroups = sqliteTable("joint_groups", {
+  id: text("id").primaryKey().$defaultFn(newUuid),
+  name: text("name").notNull().unique(),
+  /** Split count new joint transactions in this group start with. */
+  defaultSplit: integer("default_split").notNull().default(2),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export const transactions = sqliteTable(
   "transactions",
   {
@@ -302,6 +320,12 @@ export const transactions = sqliteTable(
       onDelete: "set null",
     }),
     notes: text("notes"),
+    /** Joint expense / income: the group it's shared with and how many
+     *  people it's split between (≥ 2). Both null when not joint. */
+    jointGroupId: text("joint_group_id").references(() => jointGroups.id, {
+      onDelete: "set null",
+    }),
+    jointSplit: integer("joint_split"),
     isTransfer: integer("is_transfer", { mode: "boolean" })
       .notNull()
       .default(false),
@@ -356,6 +380,7 @@ export const transactions = sqliteTable(
     index("transactions_account_idx").on(t.accountId),
     index("transactions_date_idx").on(t.date),
     index("transactions_category_idx").on(t.categoryId),
+    index("transactions_joint_group_idx").on(t.jointGroupId),
     index("transactions_normalized_payee_idx").on(t.normalizedPayee),
     index("transactions_match_payee_idx").on(t.matchPayee),
     // Covers the hot /api/transactions filter shape: scope by account

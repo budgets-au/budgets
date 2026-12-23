@@ -42,6 +42,7 @@ const CASES: Array<{ route: string; query?: string }> = [
   { route: "dashboard/recent-transactions" },
   { route: "dashboard/upcoming" },
   { route: "accounts" },
+  { route: "joint-groups" },
   { route: "transactions", query: q({ limit: "50" }) },
 ];
 

@@ -80,6 +80,22 @@ describe("rollupCashflow", () => {
     expect(r.totals.net).toEqual({ "2026-Q1": -300, "2026-Q2": -1200, "2026-Q3": -600 });
   });
 
+  it("rolls joint-group totals and shares up by period too", () => {
+    const base = report();
+    base.joint = [
+      {
+        id: "g", name: "Share house", total: -900, share: -225, count: 2,
+        byMonth: { "2026-02": -450, "2026-05": -450 },
+        shareByMonth: { "2026-02": -112.5, "2026-05": -112.5 },
+        countByMonth: { "2026-02": 1, "2026-05": 1 },
+      },
+    ];
+    const r = rollupCashflow(base, "quarter");
+    expect(r.joint?.[0].byMonth).toEqual({ "2026-Q1": -450, "2026-Q2": -450 });
+    expect(r.joint?.[0].shareByMonth).toEqual({ "2026-Q1": -112.5, "2026-Q2": -112.5 });
+    expect(rollupCashflow(base, "year").joint?.[0].byMonth).toEqual({ "2026": -900 });
+  });
+
   it("splits at 30 June for financial years", () => {
     const r = rollupCashflow(report(), "fy");
     expect(r.months).toEqual(["FY26", "FY27"]);

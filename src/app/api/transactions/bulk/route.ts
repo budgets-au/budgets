@@ -6,24 +6,39 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withAuth } from "@/lib/api/route-guards";
 import { parseJsonBody } from "@/lib/api/parse-body";
+import { jointPatchSchema } from "@/lib/joint/schema";
+import { resolveJointColumns } from "@/lib/joint/resolve";
 // Auto-learning has been removed — the trigram suggester reads
 // directly from the categorised history, so re-categorising a
 // transaction makes the next import smarter without spawning more
 // rule rows.
 
-const bulkSchema = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(1000),
-  categoryId: z.string().uuid().nullable(),
-});
+const bulkSchema = z
+  .object({
+    ids: z.array(z.string().uuid()).min(1).max(1000),
+    categoryId: z.string().uuid().nullable().optional(),
+    joint: jointPatchSchema.optional(),
+  })
+  .refine((b) => b.categoryId !== undefined || b.joint !== undefined, {
+    message: "Nothing to update: pass categoryId and/or joint.",
+  });
 
 export const PATCH = withAuth(async (request) => {
   const parsed = await parseJsonBody(request, bulkSchema);
   if (!parsed.ok) return parsed.response;
-  const { ids, categoryId } = parsed.data;
+  const { ids, categoryId, joint } = parsed.data;
+
+  const set: Partial<typeof transactions.$inferInsert> = { updatedAt: new Date() };
+  if (categoryId !== undefined) set.categoryId = categoryId;
+  if (joint !== undefined) {
+    const cols = await resolveJointColumns(joint);
+    if (!cols) return NextResponse.json({ error: "Unknown joint group" }, { status: 400 });
+    Object.assign(set, cols);
+  }
 
   const updated = await db
     .update(transactions)
-    .set({ categoryId, updatedAt: new Date() })
+    .set(set)
     .where(inArray(transactions.id, ids))
     .returning({ id: transactions.id, payee: transactions.payee });
 

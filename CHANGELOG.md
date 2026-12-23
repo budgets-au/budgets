@@ -9,6 +9,44 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
+## 0.369.0 — 2026-12-24
+
+### Added
+- **Joint expenses and income.** Mark a transaction as shared with a
+  named group of people, such as a share house or a partnership, and
+  choose how many people it's split between. Example: a $450 gas bill
+  in a 4-person rental is your $112.50 plus $337.50 the others owe.
+  - **Settings → General → Joint groups**: create, rename and delete
+    groups, each with a default split (2–50 people). Changing the
+    default doesn't touch transactions already marked. Deleting a
+    group un-marks its transactions; amounts never change.
+  - **Expanded transaction row**: a new Joint field picks the group
+    and the split. The split starts at the group's default and can be
+    changed per transaction. It shows "Your share $112.50 of $450.00
+    (4 people)". Needs Settings → General → Display → "Row
+    click-to-expand" turned on.
+  - **Bulk select on /transactions**: the selection bar gets a Joint
+    control. Pick a group, optionally override the split, then Apply.
+    "Not joint" clears the marking.
+  - Joint transactions show a small `1/4` badge next to the payee,
+    with the group and share in its tooltip.
+  - **Cash Flow report**: a new "Joint (excluded from totals)"
+    section below the tagged views. Each group gets three rows: the
+    full amount, your share (amount ÷ split) and others' share. They
+    roll up with the Month / Quarter / Year / FY columns and follow
+    the report's account and Hide-transfers filters. Main totals and
+    balances still use the full bank amount, so they keep matching
+    the bank. A "Joint" switch in the filter bar hides the section
+    (saved as the `cashflowShowJoint` display preference).
+  - Migration `0023_joint_groups` adds the `joint_groups` table and
+    the `transactions.joint_group_id` / `joint_split` columns.
+  - Tested: a route integration test covers the group CRUD, single
+    and bulk marking, default vs overridden splits, clearing, group
+    deletion and the cashflow joint aggregates. There is a rollup unit
+    test for the period columns and a hot-routes smoke case for
+    `GET /api/joint-groups`. Checked in a browser (desktop and phone
+    width) against a scratch database.
+
 ## 0.367.0 — 2026-12-17
 
 ### Added

@@ -134,6 +134,12 @@ export function rollupCashflow(data: CashflowReport, period: CashflowPeriod): Ca
     months,
     income: data.income.map(cat),
     expenses: data.expenses.map(cat),
+    joint: data.joint?.map((j) => ({
+      ...j,
+      byMonth: sumInto(j.byMonth, toKey),
+      shareByMonth: sumInto(j.shareByMonth, toKey),
+      countByMonth: sumInto(j.countByMonth, toKey),
+    })),
     totals: {
       income: sumInto(data.totals.income, toKey),
       expenses: sumInto(data.totals.expenses, toKey),

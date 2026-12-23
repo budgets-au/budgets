@@ -33,6 +33,7 @@ import { Switch } from "@/components/ui/switch";
 import { AttachmentHoverPreview } from "./attachment-hover-preview";
 import { AttachmentPanel } from "./attachment-panel";
 import { TransactionNotesPopover } from "./transaction-notes-popover";
+import { JointBadge, JointField } from "./joint-field";
 import { MONEY_NEGATIVE_CLASS, MONEY_POSITIVE_CLASS, amountClass, cn, formatAUD, formatDate } from "@/lib/utils";
 import { colourForFrequency } from "@/lib/schedule-colours";
 import { CategoryPicker } from "./category-picker";
@@ -81,6 +82,9 @@ export interface TransactionRowData {
    *  popover (both added 0.353). Server-populated via a correlated
    *  subquery against `transaction_attachments`. */
   attachmentCount: number;
+  jointGroupId: string | null;
+  jointSplit: number | null;
+  jointGroupName: string | null;
 }
 
 /** Scheduled-match metadata produced by the main list's match-loop —
@@ -363,6 +367,15 @@ export function ExpandedPanelContent({
             <NotesCell
               transactionId={t.id}
               notes={t.notes}
+              onSaved={refresh}
+            />
+          </ExpandedField>
+          <ExpandedField label="Joint" wide>
+            <JointField
+              transactionId={t.id}
+              amount={t.amount}
+              groupId={t.jointGroupId}
+              split={t.jointSplit}
               onSaved={refresh}
             />
           </ExpandedField>
@@ -773,6 +786,9 @@ export function TransactionRow({
               {payeeSuffix && (
                 <span className="shrink-0">{payeeSuffix}</span>
               )}
+              <span className="hidden lg:inline-flex">
+                <JointBadge groupName={t.jointGroupName} split={t.jointSplit} amount={t.amount} />
+              </span>
               {/* On phones these sit in the full-width payee row below; the
                   narrow payee cell let the amount column cover them. */}
               <span className="hidden lg:inline-flex items-center gap-1.5">
@@ -1041,6 +1057,7 @@ export function TransactionRow({
           <div className="flex items-start gap-3">
             <span className="min-w-0 break-words">{t.payee || t.description || "—"}</span>
             <span className="flex shrink-0 items-center gap-3 pt-0.5">
+              <JointBadge groupName={t.jointGroupName} split={t.jointSplit} amount={t.amount} />
               <RowNoteAndReceiptIcons t={t} showNotes={showNotes} refresh={refresh} />
             </span>
           </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { BulkJointControl } from "./joint-field";
 import { useEffect, useRef, useMemo, useState } from "react";
 import { useSwrJson } from "@/hooks/use-swr-json";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -79,6 +80,9 @@ interface TxRow {
   /** Receipt-attachment count — surfaced by the paper-clip indicator
    *  + hover preview in the payee cell. 0.353+. */
   attachmentCount: number;
+  jointGroupId: string | null;
+  jointSplit: number | null;
+  jointGroupName: string | null;
 }
 
 /**
@@ -611,7 +615,7 @@ export function TransactionsView({ accounts, initialCategories }: Props) {
           while scrolling. Anchoring below the Topbar's 56px keeps it
           visible. */}
       {selectedIds.size > 0 && (
-        <div className="sticky top-14 z-10 flex items-center gap-2 px-3 py-2 rounded-md border bg-background shadow-sm">
+        <div className="sticky top-14 z-10 flex flex-wrap items-center gap-2 px-3 py-2 rounded-md border bg-background shadow-sm">
           <span className="text-xs font-medium text-foreground">
             {selectedIds.size} selected
           </span>
@@ -659,6 +663,14 @@ export function TransactionsView({ accounts, initialCategories }: Props) {
           >
             {bulkApplying ? "Applying…" : "Apply"}
           </Button>
+          <span className="text-xs text-muted-foreground">·</span>
+          <BulkJointControl
+            ids={Array.from(selectedIds)}
+            onApplied={async () => {
+              await mutateTxns();
+              clearSelection();
+            }}
+          />
           <Button
             type="button"
             size="sm"

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { transactions, accounts, categories, importLogs } from "@/db/schema";
+import { transactions, accounts, categories, importLogs, jointGroups } from "@/db/schema";
 import { alias } from "drizzle-orm/sqlite-core";
 import { eq, and, gte, lte, desc, asc, like, or, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -306,6 +306,9 @@ export const GET = withAuth(async (request) => {
       payee: transactions.payee,
       description: transactions.description,
       notes: transactions.notes,
+      jointGroupId: transactions.jointGroupId,
+      jointSplit: transactions.jointSplit,
+      jointGroupName: jointGroups.name,
       accountId: transactions.accountId,
       accountName: accounts.name,
       accountColor: accounts.color,
@@ -357,6 +360,7 @@ export const GET = withAuth(async (request) => {
     .leftJoin(pairTxn, eq(transactions.transferPairId, pairTxn.id))
     .leftJoin(pairAcct, eq(pairTxn.accountId, pairAcct.id))
     .leftJoin(importLogs, eq(transactions.importLogId, importLogs.id))
+    .leftJoin(jointGroups, eq(transactions.jointGroupId, jointGroups.id))
     .$dynamic();
   // Only add the ledger LEFT JOIN on single-account queries — the
   // CTE doesn't exist on multi-account / unfiltered views, and the

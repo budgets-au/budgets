@@ -1,3 +1,5 @@
+import { jointPatchSchema } from "@/lib/joint/schema";
+import { resolveJointColumns } from "@/lib/joint/resolve";
 import { sweepOrphanAttachmentFilesQuietly } from "@/lib/attachments/cleanup";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
@@ -20,6 +22,7 @@ const updateSchema = z.object({
   categoryId: z.string().uuid().optional().nullable(),
   notes: z.string().nullable().optional(),
   isReconciled: z.boolean().optional(),
+  joint: jointPatchSchema.optional(),
 });
 
 async function refreshBalance(accountId: string) {
@@ -45,7 +48,7 @@ export const GET = withAuthAndId(async (id) => {
 export const PATCH = withAuthAndId(async (id, request) => {
   const parsed = await parseJsonBody(request, updateSchema);
   if (!parsed.ok) return parsed.response;
-  const data = parsed.data;
+  const { joint, ...data } = parsed.data;
 
   // When the payee text changes, recompute normalizedPayee + matchPayee in
   // lockstep — otherwise the trigram engine and rules lookup keep matching
@@ -55,6 +58,11 @@ export const PATCH = withAuthAndId(async (id, request) => {
     ...data,
     updatedAt: new Date(),
   };
+  if (joint !== undefined) {
+    const cols = await resolveJointColumns(joint);
+    if (!cols) return NextResponse.json({ error: "Unknown joint group" }, { status: 400 });
+    Object.assign(patch, cols);
+  }
   if (data.payee !== undefined) {
     const normalized = data.payee ? normalizePayee(data.payee) : null;
     const tokenFreq = await loadTokenFreq();

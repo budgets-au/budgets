@@ -25,8 +25,24 @@ export interface CashflowCategory {
   scheduledByMonth: Record<string, number>; // sum of expanded scheduled occurrences per month
 }
 
+/** One joint group's activity in the window. Amounts are signed like the
+ *  bank (expenses negative). `shareByMonth` is the operator's share
+ *  (Σ amount ÷ joint_split); the others owe `byMonth − shareByMonth`. */
+export interface CashflowJoint {
+  id: string;
+  name: string;
+  byMonth: Record<string, number>;
+  shareByMonth: Record<string, number>;
+  countByMonth: Record<string, number>;
+  total: number;
+  share: number;
+  count: number;
+}
+
 export interface CashflowReport {
   months: string[]; // ["2026-01", "2026-02", ...]
+  /** Joint groups with activity in the window (0.369). */
+  joint?: CashflowJoint[];
   income: CashflowCategory[];
   expenses: CashflowCategory[];
   totals: {
@@ -146,6 +162,50 @@ export const GET = withAuth(async (request) => {
       ${accountFilter}
     GROUP BY substr(date, 1, 7)
   `);
+
+  // Joint groups × month. Same window, account and transfer filters as the
+  // category breakdown above so the joint rows reconcile with it: hidden
+  // transfers drop internal-transfer categories and paired uncategorised
+  // rows. Main totals are unaffected — joint is an overlay.
+  const jointRows = (await db.all(sql`
+    SELECT
+      g.id                                                   AS group_id,
+      g.name                                                 AS group_name,
+      substr(t.date, 1, 7)                                   AS month,
+      CAST(SUM(t.amount) AS REAL)                            AS total,
+      CAST(SUM(CAST(t.amount AS REAL) / t.joint_split) AS REAL) AS share,
+      COUNT(t.id)                                            AS count
+    FROM transactions t
+    JOIN joint_groups g ON g.id = t.joint_group_id
+    LEFT JOIN categories c ON c.id = t.category_id
+    WHERE t.date >= ${from} AND t.date <= ${to}
+      AND t.joint_split >= 2
+      ${
+        hideTransfers
+          ? sql`AND ((c.id IS NULL AND t.transfer_pair_id IS NULL) OR (c.id IS NOT NULL AND c.transfer_kind != 'internal'))`
+          : sql``
+      }
+      ${accountFilterT}
+    GROUP BY g.id, g.name, substr(t.date, 1, 7)
+    ORDER BY g.name, month
+  `)) as Array<{ group_id: string; group_name: string; month: string; total: number; share: number; count: number }>;
+  const jointById = new Map<string, CashflowJoint>();
+  for (const r of jointRows) {
+    let j = jointById.get(r.group_id);
+    if (!j) {
+      j = { id: r.group_id, name: r.group_name, byMonth: {}, shareByMonth: {}, countByMonth: {}, total: 0, share: 0, count: 0 };
+      jointById.set(r.group_id, j);
+    }
+    const total = Math.round(r.total * 100) / 100;
+    const share = Math.round(r.share * 100) / 100;
+    j.byMonth[r.month] = total;
+    j.shareByMonth[r.month] = share;
+    j.countByMonth[r.month] = r.count;
+    j.total = Math.round((j.total + total) * 100) / 100;
+    j.share = Math.round((j.share + share) * 100) / 100;
+    j.count += r.count;
+  }
+  const joint = [...jointById.values()];
 
   // Opening balance = SUM(accounts.starting_balance) + SUM(transactions.amount before `from`),
   // matching the formula computeCashflow uses for the calendar. The
@@ -501,6 +561,7 @@ export const GET = withAuth(async (request) => {
 
   return NextResponse.json({
     months,
+    joint,
     income,
     expenses,
     totals: {

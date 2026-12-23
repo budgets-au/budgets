@@ -106,6 +106,9 @@ export interface DisplayPrefs {
   /** Cashflow report column granularity: calendar month / quarter / year,
    *  or Australian financial-year quarter / year (FY ends 30 June). */
   cashflowPeriod: "month" | "quarter" | "year" | "fyQuarter" | "fy";
+  /** Show the Joint section (per joint group: full amount, your share,
+   *  others' share) below the main Cashflow table. */
+  cashflowShowJoint: boolean;
   /** Sankey diagram scope on Reports → Sankey. */
   reportsSankeyScope: "all" | "income" | "expenses";
   /** Per-report toggle: when true, drops transfer-typed categories
@@ -319,6 +322,7 @@ export const DISPLAY_PREFS_DEFAULT: DisplayPrefs = {
   cashflowEnabledTagIds: [],
   cashflowShowTaggedViews: true,
   cashflowPeriod: "month",
+  cashflowShowJoint: true,
   reportsSankeyScope: "all",
   cashflowHideTransfers: true,
   sankeyHideTransfers: true,
@@ -628,6 +632,7 @@ export function parseDisplayPrefs(raw: string | null | unknown): DisplayPrefs {
     cashflowEnabledTagIds: stringArray("cashflowEnabledTagIds"),
     cashflowShowTaggedViews: bool("cashflowShowTaggedViews"),
     cashflowPeriod: pickEnum("cashflowPeriod", ["month", "quarter", "year", "fyQuarter", "fy"] as const),
+    cashflowShowJoint: bool("cashflowShowJoint"),
     reportsSankeyScope: pickEnum(
       "reportsSankeyScope",
       ["all", "income", "expenses"] as const,

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { jointGroups, transactions } from "@/db/schema";
+import { categories, jointGroups, transactions } from "@/db/schema";
 import { withAuthAndId } from "@/lib/api/route-guards";
 import { parseJsonBody } from "@/lib/api/parse-body";
 import { jointGroupSchema } from "@/lib/joint/schema";
@@ -27,12 +27,15 @@ export const PATCH = withAuthAndId(async (id, request) => {
   }
 });
 
-/** DELETE /api/joint-groups/[id] — transactions in the group become
- *  non-joint (FK ON DELETE SET NULL); their split count is cleared too. */
+/** DELETE /api/joint-groups/[id] — transactions and category defaults that
+ *  point at the group are cleared (split too). Amounts never change. */
 export const DELETE = withAuthAndId(async (id) => {
   const deleted = db.transaction((tx) => {
     tx.run(
       sql`UPDATE ${transactions} SET joint_group_id = NULL, joint_split = NULL WHERE ${transactions.jointGroupId} = ${id}`,
+    );
+    tx.run(
+      sql`UPDATE ${categories} SET joint_group_id = NULL, joint_split = NULL WHERE ${categories.jointGroupId} = ${id}`,
     );
     return tx.delete(jointGroups).where(eq(jointGroups.id, id)).returning({ id: jointGroups.id }).all();
   });

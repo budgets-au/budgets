@@ -83,6 +83,11 @@ interface TxRow {
   jointGroupId: string | null;
   jointSplit: number | null;
   jointGroupName: string | null;
+  /** "transaction" = own setting, "category" = inherited default. */
+  jointSource?: "transaction" | "category" | null;
+  jointOptOut?: boolean;
+  /** The category's default, even when this row overrides it. */
+  jointInherited?: { groupId: string; groupName: string; split: number } | null;
 }
 
 /**
@@ -778,6 +783,7 @@ export function TransactionsView({ accounts, initialCategories }: Props) {
                         Category{sortIndicator("category")}
                       </button>
                     </th>
+                    <th className="text-left px-2 py-1.5 whitespace-nowrap">Joint</th>
                     <th
                       className="px-1 py-1.5 w-[28px]"
                       title="Bank-supplied transaction type (OFX TRNTYPE / QIF L / CSV Categories)"
@@ -862,6 +868,7 @@ export function TransactionsView({ accounts, initialCategories }: Props) {
                         showLinkedPanel={showLinkedPanel}
                         showLinkedDetails={showLinkedDetails}
                         showBalance={hasBalance}
+                        showJoint
                         showDate
                         showCheckbox
                         isSelected={selectedIds.has(t.id)}

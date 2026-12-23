@@ -14,6 +14,7 @@ interface JointGroupRow {
   name: string;
   defaultSplit: number;
   transactionCount: number;
+  categoryCount: number;
 }
 
 const inputCls =
@@ -64,8 +65,10 @@ export function JointGroupsPanel() {
       title: `Delete "${g.name}"?`,
       description:
         g.transactionCount > 0
-          ? `${g.transactionCount} transaction${g.transactionCount === 1 ? "" : "s"} will no longer be marked joint. Amounts are not changed.`
-          : "No transactions use this group.",
+          ? `${g.transactionCount} transaction${g.transactionCount === 1 ? "" : "s"}${g.categoryCount ? ` and ${g.categoryCount} categor${g.categoryCount === 1 ? "y" : "ies"}` : ""} will no longer be marked joint. Amounts are not changed.`
+          : g.categoryCount
+            ? `${g.categoryCount} categor${g.categoryCount === 1 ? "y uses" : "ies use"} this group as a default; their transactions will no longer be joint. Amounts are not changed.`
+            : "No transactions use this group.",
       confirmLabel: "Delete",
       tone: "destructive",
     });
@@ -81,7 +84,8 @@ export function JointGroupsPanel() {
         </h2>
         <p className="text-xs text-muted-foreground mt-0.5">
           People you share costs or income with, like a share house or a partnership. Mark a
-          transaction joint to see your share on the Cash Flow report.
+          transaction joint, or give a category a default joint group (Categories → edit), to see
+          your share on the Cash Flow report.
         </p>
       </div>
       {groups.map((g) => (
@@ -177,8 +181,9 @@ function JointGroupItem({
         />
         ways
       </label>
-      <span className="text-xs text-muted-foreground tabular-nums w-24 text-right">
-        {group.transactionCount} transaction{group.transactionCount === 1 ? "" : "s"}
+      <span className="text-xs text-muted-foreground tabular-nums text-right" title="Transactions marked directly · categories using it as their default">
+        {group.transactionCount} txn{group.transactionCount === 1 ? "" : "s"}
+        {group.categoryCount > 0 && ` · ${group.categoryCount} categor${group.categoryCount === 1 ? "y" : "ies"}`}
       </span>
       <button
         type="button"

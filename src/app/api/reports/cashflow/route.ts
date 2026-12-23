@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { loadJointContext } from "@/lib/joint/resolve";
+import { effectiveJoint } from "@/lib/joint/effective";
 import { db } from "@/db";
 import { scheduledTransactions, scheduledForecasts, categories } from "@/db/schema";
 import { sql, and, eq, ne, isNotNull, gte, lte, inArray, or, isNull } from "drizzle-orm";
@@ -167,45 +169,76 @@ export const GET = withAuth(async (request) => {
   // category breakdown above so the joint rows reconcile with it: hidden
   // transfers drop internal-transfer categories and paired uncategorised
   // rows. Main totals are unaffected — joint is an overlay.
-  const jointRows = (await db.all(sql`
+  //
+  // Effective group per transaction = its own group, else the nearest
+  // category default (see src/lib/joint/effective.ts). SQL buckets the raw
+  // amounts by (own group, own split, opt-out, category, month); each
+  // bucket resolves to one group + split in JS, so share = Σ ÷ split.
+  const jointCtx = await loadJointContext();
+  const jointRows =
+    jointCtx.groups.size === 0
+      ? []
+      : ((await db.all(sql`
     SELECT
-      g.id                                                   AS group_id,
-      g.name                                                 AS group_name,
-      substr(t.date, 1, 7)                                   AS month,
-      CAST(SUM(t.amount) AS REAL)                            AS total,
-      CAST(SUM(CAST(t.amount AS REAL) / t.joint_split) AS REAL) AS share,
-      COUNT(t.id)                                            AS count
+      t.joint_group_id                AS joint_group_id,
+      t.joint_split                   AS joint_split,
+      t.joint_opt_out                 AS joint_opt_out,
+      t.category_id                   AS category_id,
+      substr(t.date, 1, 7)            AS month,
+      CAST(SUM(t.amount) AS REAL)     AS total,
+      COUNT(t.id)                     AS count
     FROM transactions t
-    JOIN joint_groups g ON g.id = t.joint_group_id
     LEFT JOIN categories c ON c.id = t.category_id
     WHERE t.date >= ${from} AND t.date <= ${to}
-      AND t.joint_split >= 2
+      AND (t.joint_opt_out IS NULL OR t.joint_opt_out = 0)
+      AND (t.joint_group_id IS NOT NULL OR t.category_id IS NOT NULL)
       ${
         hideTransfers
           ? sql`AND ((c.id IS NULL AND t.transfer_pair_id IS NULL) OR (c.id IS NOT NULL AND c.transfer_kind != 'internal'))`
           : sql``
       }
       ${accountFilterT}
-    GROUP BY g.id, g.name, substr(t.date, 1, 7)
-    ORDER BY g.name, month
-  `)) as Array<{ group_id: string; group_name: string; month: string; total: number; share: number; count: number }>;
+    GROUP BY t.joint_group_id, t.joint_split, t.joint_opt_out, t.category_id, substr(t.date, 1, 7)
+  `)) as Array<{
+          joint_group_id: string | null;
+          joint_split: number | null;
+          joint_opt_out: number | null;
+          category_id: string | null;
+          month: string;
+          total: number;
+          count: number;
+        }>);
   const jointById = new Map<string, CashflowJoint>();
   for (const r of jointRows) {
-    let j = jointById.get(r.group_id);
+    const eff = effectiveJoint(
+      { jointGroupId: r.joint_group_id, jointSplit: r.joint_split, jointOptOut: !!r.joint_opt_out, categoryId: r.category_id },
+      jointCtx.defaults,
+      jointCtx.groups,
+    );
+    if (!eff.groupId || !eff.split) continue;
+    let j = jointById.get(eff.groupId);
     if (!j) {
-      j = { id: r.group_id, name: r.group_name, byMonth: {}, shareByMonth: {}, countByMonth: {}, total: 0, share: 0, count: 0 };
-      jointById.set(r.group_id, j);
+      j = { id: eff.groupId, name: eff.groupName ?? "", byMonth: {}, shareByMonth: {}, countByMonth: {}, total: 0, share: 0, count: 0 };
+      jointById.set(eff.groupId, j);
     }
-    const total = Math.round(r.total * 100) / 100;
-    const share = Math.round(r.share * 100) / 100;
-    j.byMonth[r.month] = total;
-    j.shareByMonth[r.month] = share;
-    j.countByMonth[r.month] = r.count;
-    j.total = Math.round((j.total + total) * 100) / 100;
-    j.share = Math.round((j.share + share) * 100) / 100;
+    const share = r.total / eff.split;
+    j.byMonth[r.month] = (j.byMonth[r.month] ?? 0) + r.total;
+    j.shareByMonth[r.month] = (j.shareByMonth[r.month] ?? 0) + share;
+    j.countByMonth[r.month] = (j.countByMonth[r.month] ?? 0) + r.count;
+    j.total += r.total;
+    j.share += share;
     j.count += r.count;
   }
-  const joint = [...jointById.values()];
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  for (const j of jointById.values()) {
+    for (const m of Object.keys(j.byMonth)) {
+      j.byMonth[m] = round2(j.byMonth[m]);
+      j.shareByMonth[m] = round2(j.shareByMonth[m]);
+    }
+    j.total = round2(j.total);
+    j.share = round2(j.share);
+  }
+  const joint = [...jointById.values()].sort((x, y) => x.name.localeCompare(y.name));
 
   // Opening balance = SUM(accounts.starting_balance) + SUM(transactions.amount before `from`),
   // matching the formula computeCashflow uses for the calendar. The

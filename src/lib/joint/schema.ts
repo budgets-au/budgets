@@ -7,11 +7,16 @@ export const jointGroupSchema = z.object({
   defaultSplit: z.number().int().min(2).max(MAX_JOINT_SPLIT),
 });
 
-/** Joint fields on a transaction update: a group id (null = not joint) and
- *  an optional split; when omitted the group's default split is used. */
-export const jointPatchSchema = z
-  .object({
-    groupId: z.string().uuid(),
-    split: z.number().int().min(2).max(MAX_JOINT_SPLIT).optional(),
-  })
-  .nullable();
+export const jointSplitSchema = z.number().int().min(2).max(MAX_JOINT_SPLIT);
+
+/** Joint fields on a transaction update:
+ *   null → no own setting (inherits the category default, if any)
+ *   "none" → explicitly not joint
+ *   { groupId, split? } → this group; split defaults to the group's */
+export const jointPatchSchema = z.union([
+  z.object({ groupId: z.string().uuid(), split: jointSplitSchema.optional() }),
+  z.literal("none"),
+  z.null(),
+]);
+
+export type JointPatch = z.infer<typeof jointPatchSchema>;

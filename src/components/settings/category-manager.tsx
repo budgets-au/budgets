@@ -25,6 +25,8 @@ import { buildCategoryMeta } from "@/lib/category-path";
 import { CategoryDropdown } from "@/components/categories/category-dropdown";
 import { classifyCategoryDefault } from "@/lib/tax/calc";
 import { CATEGORICAL_PALETTE } from "@/lib/colours";
+import { useSwrJson } from "@/hooks/use-swr-json";
+import { MAX_JOINT_SPLIT } from "@/lib/joint/schema";
 
 // Categories get the standard categorical palette plus three slate
 // shades so users can pick a neutral grey for "miscellaneous" /
@@ -332,6 +334,8 @@ export function CategoryManager({
       transferKind: "none" | "internal" | "external";
       // undefined = don't touch. null OR [] clears all tags.
       tags: string[] | null;
+      jointGroupId: string | null;
+      jointSplit: number | null;
     }>,
     taxPatch: { workUsePct: number; bundledInWfh: boolean } | null,
   ): Promise<boolean> {
@@ -806,6 +810,8 @@ function CategoryEditDialog({
       parentId: string | null;
       transferKind: "none" | "internal" | "external";
       tags: string[] | null;
+      jointGroupId: string | null;
+      jointSplit: number | null;
     }>,
     taxPatch: { workUsePct: number; bundledInWfh: boolean } | null,
   ) => Promise<boolean>;
@@ -825,6 +831,23 @@ function CategoryEditDialog({
   const [bundledInWfh, setBundledInWfh] = useState<boolean>(initialBundledInWfh);
   const [tags, setTags] = useState<string[]>(cat.tags ?? []);
   const [tagInput, setTagInput] = useState("");
+  const [jointGroupId, setJointGroupId] = useState(cat.jointGroupId ?? "");
+  const [jointSplit, setJointSplit] = useState(cat.jointSplit ? String(cat.jointSplit) : "");
+  const { data: jointGroups = [] } = useSwrJson<{ id: string; name: string; defaultSplit: number }[]>(
+    "/api/joint-groups",
+  );
+  // Nearest ancestor with a default — shown as the inherited value.
+  const inheritedJoint = (() => {
+    let cur = cat.parentId ? cats.find((c) => c.id === cat.parentId) : undefined;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      const g = cur.jointGroupId ? jointGroups.find((x) => x.id === cur!.jointGroupId) : undefined;
+      if (g) return { from: cur.name, name: g.name, split: cur.jointSplit ?? g.defaultSplit };
+      cur = cur.parentId ? cats.find((c) => c.id === cur!.parentId) : undefined;
+    }
+    return null;
+  })();
   const [saving, setSaving] = useState(false);
   // Autocomplete: every non-empty tag on any other cat (case-preserving,
   // deduped). Used for the Enter / comma-commit path so operators can
@@ -892,6 +915,16 @@ function CategoryEditDialog({
       catPatch.parentId = parentId || null;
     }
     if (transferKind !== cat.transferKind) catPatch.transferKind = transferKind;
+    const nextJointGroup = jointGroupId || null;
+    const splitNum = jointSplit.trim() ? Number(jointSplit) : null;
+    if (splitNum !== null && (!Number.isInteger(splitNum) || splitNum < 2 || splitNum > MAX_JOINT_SPLIT)) {
+      toast.error(`Joint split must be a whole number from 2 to ${MAX_JOINT_SPLIT}`);
+      setSaving(false);
+      return;
+    }
+    const nextJointSplit = nextJointGroup ? splitNum : null;
+    if (nextJointGroup !== (cat.jointGroupId ?? null)) catPatch.jointGroupId = nextJointGroup;
+    if (nextJointSplit !== (cat.jointSplit ?? null)) catPatch.jointSplit = nextJointSplit;
     // Send tags when the set changed (deep-compare on the string
     // arrays — order matters at the wire level, so we sort before
     // comparing). Empty final set + previously empty = no-op; empty
@@ -1075,6 +1108,52 @@ function CategoryEditDialog({
                   : "Regular income/expense category."}
             </p>
           </div>
+
+          {jointGroups.length > 0 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="cat-joint">Default joint group</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  id="cat-joint"
+                  value={jointGroupId}
+                  onChange={(e) => setJointGroupId(e.target.value)}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                >
+                  <option value="">
+                    {inheritedJoint ? `Inherit: ${inheritedJoint.name} (1/${inheritedJoint.split})` : "None"}
+                  </option>
+                  {jointGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+                {jointGroupId && (
+                  <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                    split
+                    <Input
+                      type="number"
+                      min={2}
+                      max={MAX_JOINT_SPLIT}
+                      value={jointSplit}
+                      placeholder={String(jointGroups.find((g) => g.id === jointGroupId)?.defaultSplit ?? 2)}
+                      onChange={(e) => setJointSplit(e.target.value)}
+                      aria-label="Default joint split"
+                      className="h-8 w-16"
+                    />
+                    ways
+                  </label>
+                )}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {inheritedJoint && !jointGroupId
+                  ? `Inherited from ${inheritedJoint.from}. `
+                  : ""}
+                Transactions in this category and its subcategories count as joint, past and future, unless a
+                transaction sets its own joint group or is marked not joint.
+              </p>
+            </div>
+          )}
 
           {isExpense && (
             <>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
 import { useSwrJson } from "@/hooks/use-swr-json";
@@ -33,7 +33,7 @@ import { Switch } from "@/components/ui/switch";
 import { AttachmentHoverPreview } from "./attachment-hover-preview";
 import { AttachmentPanel } from "./attachment-panel";
 import { TransactionNotesPopover } from "./transaction-notes-popover";
-import { JointBadge, JointField } from "./joint-field";
+import { JointBadge, JointField, JointSelect, jointStateOf } from "./joint-field";
 import { MONEY_NEGATIVE_CLASS, MONEY_POSITIVE_CLASS, amountClass, cn, formatAUD, formatDate } from "@/lib/utils";
 import { colourForFrequency } from "@/lib/schedule-colours";
 import { CategoryPicker } from "./category-picker";
@@ -85,6 +85,11 @@ export interface TransactionRowData {
   jointGroupId: string | null;
   jointSplit: number | null;
   jointGroupName: string | null;
+  /** "transaction" = own setting, "category" = inherited default. */
+  jointSource?: "transaction" | "category" | null;
+  jointOptOut?: boolean;
+  /** The category's default, even when this row overrides it. */
+  jointInherited?: { groupId: string; groupName: string; split: number } | null;
 }
 
 /** Scheduled-match metadata produced by the main list's match-loop —
@@ -374,8 +379,7 @@ export function ExpandedPanelContent({
             <JointField
               transactionId={t.id}
               amount={t.amount}
-              groupId={t.jointGroupId}
-              split={t.jointSplit}
+              joint={jointStateOf(t)}
               onSaved={refresh}
             />
           </ExpandedField>
@@ -570,6 +574,9 @@ export interface TransactionRowProps {
   showLinkedDetails?: boolean;
   /** Render the running-balance column. */
   showBalance?: boolean;
+  /** Render the Joint column (group selector). Only the main
+   *  transactions list passes true; its header must add the matching th. */
+  showJoint?: boolean;
   /** Render the date column. Off in single-day contexts where every
    * row shares the same date. */
   showDate?: boolean;
@@ -626,6 +633,7 @@ export function TransactionRow({
   showLinkedPanel = false,
   showLinkedDetails = false,
   showBalance = false,
+  showJoint = false,
   showDate = true,
   showCheckbox = false,
   isSelected = false,
@@ -728,14 +736,17 @@ export function TransactionRow({
             </span>
           )}
         </td>
-        <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-          <CategoryPicker
-            transactionId={t.id}
-            categoryId={t.categoryId ?? null}
-            categoryName={t.categoryName ?? null}
-            categories={categories}
-          />
-        </td>
+        <CategoryLineageCell t={t} categories={categories} />
+        {showJoint && (
+          <td className="px-1 py-1.5" onClick={(e) => e.stopPropagation()}>
+            <JointSelect
+              transactionId={t.id}
+              amount={t.amount}
+              joint={jointStateOf(t)}
+              onSaved={refresh}
+            />
+          </td>
+        )}
         <td className="px-2 py-2 align-middle">
           {(() => {
             // Linked-transfer rows always show the transfer arrow in
@@ -786,8 +797,8 @@ export function TransactionRow({
               {payeeSuffix && (
                 <span className="shrink-0">{payeeSuffix}</span>
               )}
-              <span className="hidden lg:inline-flex">
-                <JointBadge groupName={t.jointGroupName} split={t.jointSplit} amount={t.amount} />
+              <span className={showJoint ? "hidden" : "hidden lg:inline-flex"}>
+                <JointBadge joint={jointStateOf(t)} amount={t.amount} />
               </span>
               {/* On phones these sit in the full-width payee row below; the
                   narrow payee cell let the amount column cover them. */}
@@ -1057,7 +1068,7 @@ export function TransactionRow({
           <div className="flex items-start gap-3">
             <span className="min-w-0 break-words">{t.payee || t.description || "—"}</span>
             <span className="flex shrink-0 items-center gap-3 pt-0.5">
-              <JointBadge groupName={t.jointGroupName} split={t.jointSplit} amount={t.amount} />
+              <JointBadge joint={jointStateOf(t)} amount={t.amount} />
               <RowNoteAndReceiptIcons t={t} showNotes={showNotes} refresh={refresh} />
             </span>
           </div>
@@ -1065,6 +1076,63 @@ export function TransactionRow({
       </tr>
       {isExpanded && <ExpandedPanel t={t} refresh={refresh} />}
     </Fragment>
+  );
+}
+
+/** Category cell: the ancestors (grandparent, parent) as small muted lines
+ *  above the picker, so the full lineage reads top-down. */
+function CategoryLineageCell({
+  t,
+  categories,
+}: {
+  t: TransactionRowData;
+  categories: CategoryLite[];
+}) {
+  // Follow the picker's choice immediately; resync when the row's data
+  // changes underneath (bulk apply, revalidation).
+  const [picked, setPicked] = useState<string | null>(t.categoryId ?? null);
+  const [seen, setSeen] = useState(t.categoryId ?? null);
+  if ((t.categoryId ?? null) !== seen) {
+    setSeen(t.categoryId ?? null);
+    setPicked(t.categoryId ?? null);
+  }
+  const lineage = useMemo(() => {
+    const byId = new Map(categories.map((c) => [c.id, c]));
+    const names: string[] = [];
+    let cur = picked ? byId.get(picked) : undefined;
+    const seenIds = new Set<string>();
+    while (cur?.parentId && !seenIds.has(cur.parentId)) {
+      seenIds.add(cur.parentId);
+      const parent = byId.get(cur.parentId);
+      if (!parent) break;
+      names.unshift(parent.name);
+      cur = parent;
+    }
+    return names;
+  }, [categories, picked]);
+
+  return (
+    <td className="px-2 py-1" onClick={(e) => e.stopPropagation()}>
+      {lineage.map((name, i) => (
+        <div
+          key={i}
+          className="max-w-[200px] truncate px-1 text-[10px] leading-3 text-muted-foreground/70"
+          style={{ paddingLeft: 4 + i * 8 }}
+          title={lineage.slice(0, i + 1).join(" › ")}
+        >
+          {name}
+        </div>
+      ))}
+      <div style={{ paddingLeft: lineage.length * 8 }}>
+        <CategoryPicker
+          transactionId={t.id}
+          categoryId={t.categoryId ?? null}
+          categoryName={t.categoryName ?? null}
+          categories={categories}
+          onChanged={(id) => setPicked(id)}
+        />
+      </div>
+    </td>
   );
 }
 

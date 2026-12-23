@@ -93,10 +93,60 @@ describe("joint groups: marking transactions and the cashflow joint rows", () =>
     expect(r).toEqual({ g: null, s: null });
   });
 
+  it("category defaults are inherited by past transactions; own setting and opt-out override", async () => {
+    const cat = await import("../categories/[id]/route");
+    const PARENT = randomUUID();
+    const CHILD = randomUUID();
+    const ins = db.client.prepare(
+      "INSERT INTO categories (id, name, type, color, parent_id, created_at) VALUES (?, ?, 'expense', '#000', ?, 0)",
+    );
+    ins.run(PARENT, "Household", null);
+    ins.run(CHILD, "Electricity", PARENT);
+    const POWER = randomUUID();
+    const POWER_MINE = randomUUID();
+    const tx = db.client.prepare(
+      "INSERT INTO transactions (id, account_id, date, amount, payee, category_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0)",
+    );
+    tx.run(POWER, ACCT, "2026-06-01", "-300", "Power", CHILD);
+    tx.run(POWER_MINE, ACCT, "2026-06-02", "-40", "Power (mine)", CHILD);
+
+    // Default set on the PARENT, after the transactions already exist.
+    const res = await (cat as unknown as { PATCH: Handler }).PATCH(json("PATCH", { jointGroupId: groupId, jointSplit: 3 }), ctx(PARENT));
+    expect(res.status).toBe(200);
+    await txn.PATCH(json("PATCH", { joint: "none" }), ctx(POWER_MINE));
+
+    const txList = (await import("../transactions/route")) as unknown as { GET: Handler };
+    const list = await txList.GET(new Request("http://t/api/transactions?from=2026-06-01&to=2026-06-30"));
+    const rows = (await list.json()) as Array<{ id: string; jointGroupName: string | null; jointSplit: number | null; jointSource: string | null; jointOptOut: boolean; jointInherited: { split: number } | null }>;
+    const power = rows.find((r) => r.id === POWER)!;
+    expect(power).toMatchObject({ jointGroupName: "Share house", jointSplit: 3, jointSource: "category" });
+    const mine = rows.find((r) => r.id === POWER_MINE)!;
+    expect(mine).toMatchObject({ jointGroupName: null, jointSource: null, jointOptOut: true, jointInherited: { split: 3 } });
+
+    const rep = (await (await cashflow.GET(new Request("http://t/api/reports/cashflow?from=2026-06-01&to=2026-06-30"))).json()) as {
+      joint: Array<{ byMonth: Record<string, number>; shareByMonth: Record<string, number> }>;
+    };
+    expect(rep.joint[0].byMonth).toEqual({ "2026-06": -300 });
+    expect(rep.joint[0].shareByMonth).toEqual({ "2026-06": -100 });
+
+    const counts = (await (await groups.GET(new Request("http://t/api/joint-groups"))).json()) as Array<{ transactionCount: number; categoryCount: number }>;
+    // GAS + WATER still carry their own group; one category default.
+    expect(counts[0]).toMatchObject({ transactionCount: 2, categoryCount: 1 });
+
+    // Back to inheriting: clearing the opt-out puts it in the group.
+    await txn.PATCH(json("PATCH", { joint: null }), ctx(POWER_MINE));
+    const rep2 = (await (await cashflow.GET(new Request("http://t/api/reports/cashflow?from=2026-06-01&to=2026-06-30"))).json()) as {
+      joint: Array<{ byMonth: Record<string, number> }>;
+    };
+    expect(rep2.joint[0].byMonth).toEqual({ "2026-06": -340 });
+  });
+
   it("deleting a group un-marks its transactions", async () => {
     const res = await group.DELETE(new Request("http://t/x", { method: "DELETE" }), ctx(groupId));
     expect(res.status).toBe(200);
     const n = db.client.prepare("SELECT COUNT(*) AS n FROM transactions WHERE joint_group_id IS NOT NULL OR joint_split IS NOT NULL").get() as { n: number };
     expect(n.n).toBe(0);
+    const c = db.client.prepare("SELECT COUNT(*) AS n FROM categories WHERE joint_group_id IS NOT NULL").get() as { n: number };
+    expect(c.n).toBe(0);
   });
 });

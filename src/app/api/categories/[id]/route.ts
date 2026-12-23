@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { jointSplitSchema } from "@/lib/joint/schema";
 import { db } from "@/db";
-import { categories } from "@/db/schema";
+import { categories, jointGroups } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { transferKindEnum } from "@/lib/api/enums";
@@ -25,6 +26,10 @@ const updateSchema = z.object({
   // undefined = don't touch. null OR [] = clear all tags. Otherwise
   // replaces the tag set outright (no per-tag deltas).
   tags: z.array(tagStringSchema).nullable().optional(),
+  // Default joint group for this category's transactions (and its
+  // subcategories'). null clears it; jointSplit null = group default.
+  jointGroupId: z.string().uuid().nullable().optional(),
+  jointSplit: jointSplitSchema.nullable().optional(),
 });
 
 export const PATCH = withAuthAndId(async (id, request) => {
@@ -50,6 +55,12 @@ export const PATCH = withAuthAndId(async (id, request) => {
       );
     }
   }
+
+  if (data.jointGroupId) {
+    const [g] = await db.select({ id: jointGroups.id }).from(jointGroups).where(eq(jointGroups.id, data.jointGroupId)).limit(1);
+    if (!g) return NextResponse.json({ error: "Unknown joint group" }, { status: 400 });
+  }
+  if (data.jointGroupId === null) data.jointSplit = null;
 
   // Store empty array as NULL — parity with POST + keeps the JSON
   // blob out of the DB for untagged categories.

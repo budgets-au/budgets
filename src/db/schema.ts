@@ -237,6 +237,15 @@ export const categories = sqliteTable(
     // src/lib/reports/virtual-rows.ts. Nullable so pre-tag categories
     // stay untouched.
     tags: text("tags", { mode: "json" }).$type<string[] | null>(),
+    /** Default joint group for transactions in this category and its
+     *  subcategories (nearest ancestor wins). Resolved at read time, so it
+     *  applies to past and future transactions; a transaction's own joint
+     *  setting or opt-out overrides it. */
+    jointGroupId: text("joint_group_id").references((): AnySQLiteColumn => jointGroups.id, {
+      onDelete: "set null",
+    }),
+    /** Split for the default; null = the group's default split. */
+    jointSplit: integer("joint_split"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
@@ -326,6 +335,9 @@ export const transactions = sqliteTable(
       onDelete: "set null",
     }),
     jointSplit: integer("joint_split"),
+    /** True = explicitly not joint, even when the category has a default.
+     *  Nullable with no default so bulk inserts don't bind an extra value. */
+    jointOptOut: integer("joint_opt_out", { mode: "boolean" }),
     isTransfer: integer("is_transfer", { mode: "boolean" })
       .notNull()
       .default(false),

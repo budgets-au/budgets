@@ -9,6 +9,64 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
+## 0.370.0 — 2026-12-24
+
+### Added
+- **Category default joint groups.** Edit a category (Categories → ✎)
+  and pick a **Default joint group**, with an optional split (blank
+  uses the group's default). Every transaction in that category and
+  its subcategories then counts as joint, both past and future. The
+  default is applied when transactions are read, so nothing is
+  backfilled or copied into rows, and changing or removing it takes
+  effect everywhere at once.
+  - Order of precedence: a transaction marked **Not joint** wins, then
+    the transaction's own group and split, then the nearest category
+    (or parent) default.
+  - The dialog shows an inherited default as "Inherit: Share house
+    (1/4)", naming the parent it comes from.
+  - Joint dropdowns (column, expanded row, bulk bar) gain the
+    inherited value as their first option ("Share house (category)").
+    A **Not joint** option opts a single transaction out. The bulk bar
+    adds **Use category default** to clear a transaction's own
+    setting.
+  - Settings → Joint groups shows how many categories use each group.
+    Deleting a group clears those category defaults too.
+  - The Cash Flow report's Joint section includes inherited
+    transactions and leaves out opted-out ones.
+  - Migration `0024_category_joint_defaults` adds
+    `categories.joint_group_id` / `joint_split` and
+    `transactions.joint_opt_out`. All are nullable with no defaults,
+    so import batch sizes are unchanged.
+- **Transactions list: category lineage.** The Category cell shows the
+  grandparent and parent as small stacked lines above the selector,
+  so "Household › Utilities › Gas" reads top-down with the picker on
+  the last line.
+- **Transactions list: Joint column.** A dropdown in each row picks
+  the joint group, with the share shown as `1/N`. The split is still
+  edited in the expanded row. On /transactions the payee badge now
+  only shows on phones; the calendar and scheduled lists are
+  unchanged.
+
+### Fixed
+- **Joint groups always showed "0 transactions".** The count
+  subquery referenced columns via drizzle's `${table.column}`. In a
+  single-table select drizzle renders those unqualified, so it
+  compared `"joint_group_id" = "id"` on the subquery's own row. The
+  counts now use explicit table-qualified SQL, and the integration
+  test asserts them.
+
+### Verified
+- Unit tests for the inheritance rules: nearest ancestor, closer
+  category default wins, own group beats category, opt-out, cycle
+  safety. The joint route integration test now covers a parent
+  default set after transactions exist, child inheritance, opt-out,
+  clearing back to inherit, the report totals, the group counts, and
+  group deletion clearing category defaults. Full suite passes.
+- Browser-checked on a scratch database: set Household → Share
+  house 1/4 in the category dialog. Existing Gas/Water transactions
+  under Household › Utilities picked it up; one was opted out via the
+  column; the report showed $450 → $112.50 (Nov) and $60 → $15 (Dec).
+
 ## 0.369.0 — 2026-12-24
 
 ### Added

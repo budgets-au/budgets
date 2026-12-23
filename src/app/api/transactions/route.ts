@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { transactions, accounts, categories, importLogs, jointGroups } from "@/db/schema";
+import { transactions, accounts, categories, importLogs } from "@/db/schema";
+import { loadJointContext } from "@/lib/joint/resolve";
+import { effectiveJoint } from "@/lib/joint/effective";
 import { alias } from "drizzle-orm/sqlite-core";
 import { eq, and, gte, lte, desc, asc, like, or, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -308,7 +310,7 @@ export const GET = withAuth(async (request) => {
       notes: transactions.notes,
       jointGroupId: transactions.jointGroupId,
       jointSplit: transactions.jointSplit,
-      jointGroupName: jointGroups.name,
+      jointOptOut: transactions.jointOptOut,
       accountId: transactions.accountId,
       accountName: accounts.name,
       accountColor: accounts.color,
@@ -360,7 +362,6 @@ export const GET = withAuth(async (request) => {
     .leftJoin(pairTxn, eq(transactions.transferPairId, pairTxn.id))
     .leftJoin(pairAcct, eq(pairTxn.accountId, pairAcct.id))
     .leftJoin(importLogs, eq(transactions.importLogId, importLogs.id))
-    .leftJoin(jointGroups, eq(transactions.jointGroupId, jointGroups.id))
     .$dynamic();
   // Only add the ledger LEFT JOIN on single-account queries — the
   // CTE doesn't exist on multi-account / unfiltered views, and the
@@ -402,10 +403,27 @@ export const GET = withAuth(async (request) => {
       );
     }
   }
-  const enriched = rows.map((r) => ({
-    ...r,
-    attachmentCount: counts.get(r.id) ?? 0,
-  }));
+  // Joint: jointGroupId / jointSplit / jointGroupName are the EFFECTIVE
+  // values (own setting, else the category default); jointSource says
+  // which, and jointInherited is the category default even when the row
+  // overrides or opts out of it, so editors can offer "use category".
+  const joint = await loadJointContext();
+  const enriched = rows.map((r) => {
+    const eff = effectiveJoint(r, joint.defaults, joint.groups);
+    const inherited = r.categoryId ? joint.defaults.get(r.categoryId) : undefined;
+    return {
+      ...r,
+      jointGroupId: eff.groupId,
+      jointSplit: eff.split,
+      jointGroupName: eff.groupName,
+      jointSource: eff.source,
+      jointOptOut: !!r.jointOptOut,
+      jointInherited: inherited
+        ? { groupId: inherited.groupId, groupName: inherited.groupName, split: inherited.split }
+        : null,
+      attachmentCount: counts.get(r.id) ?? 0,
+    };
+  });
 
   return NextResponse.json(enriched);
 });

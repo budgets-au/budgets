@@ -9,6 +9,31 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
+## 0.371.0 — 2026-12-24
+
+### Changed
+- **Cash Flow report: joint groups show where the costs come from.**
+  - Each group's title row carries the number of people, e.g. "Share
+    house (4)". If transactions in the window use different splits
+    they are all listed, e.g. "Share house (3, 4)".
+  - Under the title, one row per source category shows the full
+    amount, labelled with its lineage (e.g. Household › Utilities ›
+    Gas). The largest is first, and uncategorised amounts get their
+    own row. Hover a row for the full path and transaction count.
+  - "Your share" is renamed **Split** (each amount ÷ its number of
+    people). "Others' share" stays.
+  - The breakdown rolls up with the Month / Quarter / Year / FY
+    columns.
+  - API: each `joint[]` group in `/api/reports/cashflow` gains
+    `splits` and a `categories[]` breakdown.
+
+### Verified
+- The integration test asserts the split list and the per-category
+  breakdown (including an inherited parent default). The rollup unit
+  test covers the category maps. Full suite passes.
+- Browser-checked on a scratch database: "Share house (3, 4)" over
+  Gas $450 and Utilities $60, Split $112.50 + $20.
+
 ## 0.370.0 — 2026-12-24
 
 ### Added

@@ -85,6 +85,10 @@ describe("joint groups: marking transactions and the cashflow joint rows", () =>
     // $450 ÷ 4 = $112.50; April: −100 ÷ 2 + 800 ÷ 2 = 350
     expect(j.shareByMonth).toEqual({ "2026-03": -112.5, "2026-04": 350 });
     expect(j).toMatchObject({ total: 250, share: 237.5, count: 3 });
+    // Title count and where the costs come from (all uncategorised here).
+    expect((j as unknown as { splits: number[] }).splits).toEqual([2, 4]);
+    const jc = (j as unknown as { categories: Array<{ name: string; total: number; count: number }> }).categories;
+    expect(jc).toEqual([expect.objectContaining({ name: "Uncategorised", total: 250, count: 3 })]);
   });
 
   it("clearing joint removes the split too", async () => {
@@ -128,6 +132,9 @@ describe("joint groups: marking transactions and the cashflow joint rows", () =>
     };
     expect(rep.joint[0].byMonth).toEqual({ "2026-06": -300 });
     expect(rep.joint[0].shareByMonth).toEqual({ "2026-06": -100 });
+    const repCats = (rep.joint[0] as unknown as { splits: number[]; categories: Array<{ path: string; total: number }> });
+    expect(repCats.splits).toEqual([3]);
+    expect(repCats.categories).toEqual([expect.objectContaining({ path: "Household › Electricity", total: -300 })]);
 
     const counts = (await (await groups.GET(new Request("http://t/api/joint-groups"))).json()) as Array<{ transactionCount: number; categoryCount: number }>;
     // GAS + WATER still carry their own group; one category default.

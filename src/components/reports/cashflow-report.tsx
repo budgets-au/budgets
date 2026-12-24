@@ -1,7 +1,7 @@
 "use client";
 
 import { HIT_AREA } from "@/lib/ui/hit-area";
-import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state-message";
 import { useSwrJson } from "@/hooks/use-swr-json";
 import { useToggleSet } from "@/hooks/use-toggle-set";
@@ -1455,22 +1455,35 @@ function TotalsRow({
 /** One line of the Joint section. Same column layout as TotalsRow, lighter
  *  styling; values are signed like the bank (spending in parentheses). */
 function JointRow({
-  label, months, values, thisMonth, strong, indent,
+  label, title, months, values, thisMonth, strong, indent, plain, emphasis,
 }: {
-  label: string;
+  label: ReactNode;
+  title?: string;
   months: string[];
   values: Record<string, number>;
   thisMonth: string;
   strong?: boolean;
   indent?: boolean;
+  /** Category breakdown line: normal text, lighter rule. */
+  plain?: boolean;
+  /** The Split line: medium weight. */
+  emphasis?: boolean;
 }) {
   const opts = useColOpts();
   const total = Math.round(Object.values(values).reduce((s, v) => s + v, 0) * 100) / 100;
   const avg = months.length > 0 ? total / months.length : undefined;
   const dash = <td className="pl-3 pr-1.5 py-1.5 text-right text-muted-foreground/50 tabular-nums bg-muted/40 border-l border-border">—</td>;
   return (
-    <tr className={cn("border-t border-border/60", strong ? "font-medium" : "text-muted-foreground")}>
-      <td className={cn("py-1.5 text-sm sticky left-0 z-10 bg-background whitespace-nowrap", indent ? "pl-8 pr-3" : "px-3")}>
+    <tr
+      className={cn(
+        plain ? "border-t border-border/30" : "border-t border-border/60",
+        strong || emphasis ? "font-medium" : plain ? "" : "text-muted-foreground",
+      )}
+    >
+      <td
+        className={cn("py-1.5 text-sm sticky left-0 z-10 bg-background whitespace-nowrap", indent ? "pl-8 pr-3" : "px-3")}
+        title={title}
+      >
         {label}
       </td>
       {opts.monthAxis &&
@@ -2221,14 +2234,43 @@ export function CashflowReport({
           )}
 
           {/* ── JOINT ── per group: the full amount (already in the totals
-              above), the operator's share and the others' share. */}
+              above) titled with the head count, the categories it comes
+              from, the operator's split (amount ÷ people) and the others'
+              share. */}
           {showJoint && jointGroups.length > 0 && (
             <>
               <SectionHeader label="Joint (excluded from totals)" cols={totalCols} />
               {jointGroups.map((j) => (
                 <Fragment key={j.id}>
-                  <JointRow label={j.name} months={months} values={j.byMonth} thisMonth={thisMonth} strong />
-                  <JointRow label="Your share" months={months} values={j.shareByMonth} thisMonth={thisMonth} indent />
+                  <JointRow
+                    label={`${j.name} (${(j.splits ?? []).join(", ")})`}
+                    title={`${j.name}: split ${(j.splits ?? []).join(" or ")} ways`}
+                    months={months}
+                    values={j.byMonth}
+                    thisMonth={thisMonth}
+                    strong
+                  />
+                  {(j.categories ?? []).map((c) => {
+                    const ancestors = c.path.includes(" › ") ? c.path.slice(0, c.path.lastIndexOf(" › ")) : "";
+                    return (
+                      <JointRow
+                        key={c.id ?? "uncat"}
+                        label={
+                          <>
+                            {ancestors && <span className="text-[11px] text-muted-foreground/70">{ancestors} › </span>}
+                            {c.name}
+                          </>
+                        }
+                        title={`${c.path} — ${c.count} transaction${c.count === 1 ? "" : "s"}`}
+                        months={months}
+                        values={c.byMonth}
+                        thisMonth={thisMonth}
+                        indent
+                        plain
+                      />
+                    );
+                  })}
+                  <JointRow label="Split" title="Your share: each amount ÷ the number of people" months={months} values={j.shareByMonth} thisMonth={thisMonth} indent emphasis />
                   <JointRow
                     label="Others' share"
                     months={months}

@@ -30,15 +30,32 @@ export interface CashflowCategory {
 /** One joint group's activity in the window. Amounts are signed like the
  *  bank (expenses negative). `shareByMonth` is the operator's share
  *  (Σ amount ÷ joint_split); the others owe `byMonth − shareByMonth`. */
+export interface CashflowJointCategory {
+  /** null = uncategorised. */
+  id: string | null;
+  /** Leaf name, and the full path ("Household › Utilities › Gas"). */
+  name: string;
+  path: string;
+  byMonth: Record<string, number>;
+  shareByMonth: Record<string, number>;
+  countByMonth: Record<string, number>;
+  total: number;
+  count: number;
+}
+
 export interface CashflowJoint {
   id: string;
   name: string;
+  /** Distinct split counts used in the window, ascending (usually one). */
+  splits: number[];
   byMonth: Record<string, number>;
   shareByMonth: Record<string, number>;
   countByMonth: Record<string, number>;
   total: number;
   share: number;
   count: number;
+  /** Where the group's amounts come from, largest absolute total first. */
+  categories: CashflowJointCategory[];
 }
 
 export interface CashflowReport {
@@ -208,7 +225,30 @@ export const GET = withAuth(async (request) => {
           total: number;
           count: number;
         }>);
+  // Category names / paths for the per-group breakdown.
+  const catNameRows =
+    jointRows.length === 0
+      ? []
+      : ((await db.all(sql`SELECT id, name, parent_id FROM categories`)) as Array<{
+          id: string;
+          name: string;
+          parent_id: string | null;
+        }>);
+  const catById = new Map(catNameRows.map((c) => [c.id, c]));
+  const catPath = (id: string): string => {
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    let cur = catById.get(id);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      parts.unshift(cur.name);
+      cur = cur.parent_id ? catById.get(cur.parent_id) : undefined;
+    }
+    return parts.join(" › ");
+  };
   const jointById = new Map<string, CashflowJoint>();
+  const jointCats = new Map<string, Map<string, CashflowJointCategory>>();
+  const jointSplits = new Map<string, Set<number>>();
   for (const r of jointRows) {
     const eff = effectiveJoint(
       { jointGroupId: r.joint_group_id, jointSplit: r.joint_split, jointOptOut: !!r.joint_opt_out, categoryId: r.category_id },
@@ -218,10 +258,35 @@ export const GET = withAuth(async (request) => {
     if (!eff.groupId || !eff.split) continue;
     let j = jointById.get(eff.groupId);
     if (!j) {
-      j = { id: eff.groupId, name: eff.groupName ?? "", byMonth: {}, shareByMonth: {}, countByMonth: {}, total: 0, share: 0, count: 0 };
+      j = { id: eff.groupId, name: eff.groupName ?? "", splits: [], byMonth: {}, shareByMonth: {}, countByMonth: {}, total: 0, share: 0, count: 0, categories: [] };
       jointById.set(eff.groupId, j);
+      jointCats.set(eff.groupId, new Map());
+      jointSplits.set(eff.groupId, new Set());
     }
+    jointSplits.get(eff.groupId)!.add(eff.split);
     const share = r.total / eff.split;
+    const catKey = r.category_id ?? "";
+    const cats = jointCats.get(eff.groupId)!;
+    let jc = cats.get(catKey);
+    if (!jc) {
+      const known = r.category_id ? catById.get(r.category_id) : undefined;
+      jc = {
+        id: r.category_id,
+        name: known?.name ?? "Uncategorised",
+        path: r.category_id && known ? catPath(r.category_id) : "Uncategorised",
+        byMonth: {},
+        shareByMonth: {},
+        countByMonth: {},
+        total: 0,
+        count: 0,
+      };
+      cats.set(catKey, jc);
+    }
+    jc.byMonth[r.month] = (jc.byMonth[r.month] ?? 0) + r.total;
+    jc.shareByMonth[r.month] = (jc.shareByMonth[r.month] ?? 0) + share;
+    jc.countByMonth[r.month] = (jc.countByMonth[r.month] ?? 0) + r.count;
+    jc.total += r.total;
+    jc.count += r.count;
     j.byMonth[r.month] = (j.byMonth[r.month] ?? 0) + r.total;
     j.shareByMonth[r.month] = (j.shareByMonth[r.month] ?? 0) + share;
     j.countByMonth[r.month] = (j.countByMonth[r.month] ?? 0) + r.count;
@@ -237,6 +302,17 @@ export const GET = withAuth(async (request) => {
     }
     j.total = round2(j.total);
     j.share = round2(j.share);
+    j.splits = [...jointSplits.get(j.id)!].sort((a, b) => a - b);
+    j.categories = [...jointCats.get(j.id)!.values()]
+      .map((c) => {
+        for (const m of Object.keys(c.byMonth)) {
+          c.byMonth[m] = round2(c.byMonth[m]);
+          c.shareByMonth[m] = round2(c.shareByMonth[m]);
+        }
+        c.total = round2(c.total);
+        return c;
+      })
+      .sort((a, b) => Math.abs(b.total) - Math.abs(a.total) || a.path.localeCompare(b.path));
   }
   const joint = [...jointById.values()].sort((x, y) => x.name.localeCompare(y.name));
 

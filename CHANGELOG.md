@@ -9,6 +9,15 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
+## 0.373.0 — 2026-12-24
+
+### Changed
+- **Cash Flow report: joint groups end on one Share row.** The "Split"
+  row is renamed **Share** (your share: each amount ÷ its number of
+  people), and the "Others' share" row is removed. Each group now
+  reads: title with the number of people, the source categories, then
+  Share.
+
 ## 0.372.0 — 2026-12-24
 
 ### Added

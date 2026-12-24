@@ -2244,8 +2244,7 @@ export function CashflowReport({
 
           {/* ── JOINT ── per group: the full amount (already in the totals
               above) titled with the head count, the categories it comes
-              from, the operator's split (amount ÷ people) and the others'
-              share. */}
+              from, and the operator's share (Σ amount ÷ people). */}
           {showJoint && jointGroups.length > 0 && (
             <>
               <SectionHeader label="Joint (excluded from totals)" cols={totalCols} />
@@ -2279,16 +2278,7 @@ export function CashflowReport({
                       />
                     );
                   })}
-                  <JointRow label="Split" title="Your share: each amount ÷ the number of people" months={months} values={j.shareByMonth} thisMonth={thisMonth} indent emphasis />
-                  <JointRow
-                    label="Others' share"
-                    months={months}
-                    values={Object.fromEntries(
-                      Object.entries(j.byMonth).map(([m, v]) => [m, Math.round((v - (j.shareByMonth[m] ?? 0)) * 100) / 100]),
-                    )}
-                    thisMonth={thisMonth}
-                    indent
-                  />
+                  <JointRow label="Share" title="Your share: each amount ÷ the number of people" months={months} values={j.shareByMonth} thisMonth={thisMonth} indent emphasis />
                 </Fragment>
               ))}
             </>

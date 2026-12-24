@@ -9,6 +9,35 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
+## 0.372.0 — 2026-12-24
+
+### Added
+- **Cashflow report: Week columns.** The Columns control is now a
+  dropdown: Week (Mon–Sun), Month, Quarter, Year, FY quarter,
+  Financial year.
+  - Weeks don't nest inside months, so they can't be rolled up from
+    the monthly data. The API buckets by week itself
+    (`/api/reports/cashflow?bucket=week`, keys like `W2026-12-21` for
+    the week starting Monday 21 Dec). This covers category amounts,
+    counts, joint rows, scheduled Plan occurrences and closing
+    balances. Budget Plan amounts are pro-rated to a week (monthly
+    share × 12/52).
+  - Columns are labelled by their Monday ("21 Dec"). The current week
+    is highlighted, and weeks cut short by the date range are marked
+    `*`. The average column reads Avg/wk, and clicking a cell opens
+    that week's transactions.
+  - Quarter, Year and FY columns still roll up from the monthly
+    response, unchanged.
+
+### Verified
+- Unit tests: week keys (including across a year end), week lists,
+  ranges, labels and partial weeks. A new API integration test checks
+  weekly buckets and closing balances, and that the response stays
+  monthly without the parameter. The `cashflow-periods` Playwright
+  spec now drives the dropdown and checks the weekly headers and
+  amounts. It passes against the production build, and the full unit
+  suite passes.
+
 ## 0.371.0 — 2026-12-24
 
 ### Changed

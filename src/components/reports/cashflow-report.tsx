@@ -1758,7 +1758,9 @@ export function CashflowReport({
 
   const accountIdsParam = accountIds.length > 0 ? `&accountIds=${accountIds.join(",")}` : "";
   const { data, isLoading, error, mutate: retry } = useSwrJson<CashflowData>(
-    `/api/reports/cashflow?from=${from}&to=${to}&hideTransfers=${hideTransfers}${accountIdsParam}`,
+    `/api/reports/cashflow?from=${from}&to=${to}&hideTransfers=${hideTransfers}${accountIdsParam}${
+      period === "week" ? "&bucket=week" : ""
+    }`,
   );
   // Feeds the "Tagged views" virtual-rows section below the main
   // table. Category rows carry their tags[] column; we build a
@@ -1853,10 +1855,13 @@ export function CashflowReport({
 
   // Quarter / year / FY columns are a client-side roll-up of the monthly
   // response; everything below works on period keys unchanged.
-  const view = rollupCashflow(data, period);
+  const view = rollupCashflow(data, period, { from, to });
   const { months, income, expenses, closingBalance } = view;
   const jointGroups = (view.joint ?? []).filter((j) => j.count > 0);
-  const thisMonth = periodKey(format(new Date(), "yyyy-MM"), period);
+  const thisMonth =
+    period === "week"
+      ? periodKey(format(new Date(), "yyyy-MM-dd"), "week")
+      : periodKey(format(new Date(), "yyyy-MM"), period);
   // Per-month columns disappear entirely when monthAxis is off
   // (Category tab). Only the row-end aggregates contribute then.
   const monthCols = monthAxis ? months.length : 0;
@@ -1972,18 +1977,22 @@ export function CashflowReport({
 
         <div className="flex items-center gap-4">
         {monthAxis && (
-          <SegmentedControl<CashflowPeriod>
-            label="Columns"
-            value={period}
-            onChange={(p) => setPref("cashflowPeriod", p)}
-            options={[
-              { value: "month", label: "Month" },
-              { value: "quarter", label: "Quarter", title: "Calendar quarters (Jan–Mar …)" },
-              { value: "year", label: "Year", title: "Calendar years" },
-              { value: "fyQuarter", label: "FY qtr", title: "Financial-year quarters (Jul–Sep …)" },
-              { value: "fy", label: "FY", title: "Financial years (Jul–Jun)" },
-            ]}
-          />
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            Columns
+            <select
+              value={period}
+              onChange={(e) => setPref("cashflowPeriod", e.target.value as CashflowPeriod)}
+              aria-label="Report columns"
+              className="h-7 rounded-md border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="week">Week (Mon–Sun)</option>
+              <option value="month">Month</option>
+              <option value="quarter">Quarter (Jan–Mar …)</option>
+              <option value="year">Year</option>
+              <option value="fyQuarter">FY quarter (Jul–Sep …)</option>
+              <option value="fy">Financial year (Jul–Jun)</option>
+            </select>
+          </label>
         )}
         <SegmentedControl<TotalsLevel>
           label="Subtotals"
@@ -2130,7 +2139,7 @@ export function CashflowReport({
                     }`}
                   >
                     {view.partial.has(m) ? (
-                      <span title={`Partial ${periodMeta.label.toLowerCase()}: only the months inside the selected date range are included`}>
+                      <span title={`Partial ${periodMeta.label.toLowerCase()}: only the ${period === "week" ? "days" : "months"} inside the selected date range are included`}>
                         {periodRange(m).label}
                         <span aria-hidden className="text-muted-foreground">*</span>
                       </span>

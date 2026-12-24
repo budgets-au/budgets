@@ -2,9 +2,10 @@ import { test, expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import { captureErrors, signInAsAdmin } from "./_helpers";
 
-/** Cashflow report column granularity (0.367): Month / Quarter / Year /
- *  FY quarter / FY. Columns are a roll-up of the monthly response; FY ends
- *  30 June, and periods clipped by the date window are marked with "*". */
+/** Cashflow report column granularity (0.367, Week + dropdown 0.372): Week /
+ *  Month / Quarter / Year / FY quarter / FY. Quarters and years roll up the
+ *  monthly response; weeks are bucketed by the API. FY ends 30 June, and
+ *  periods clipped by the date window are marked with "*". */
 test("cashflow report rolls months up into quarters and financial years", async ({ page }) => {
   const { pageErrors } = captureErrors(page);
   await signInAsAdmin(page);
@@ -35,12 +36,13 @@ test("cashflow report rolls months up into quarters and financial years", async 
   await expect(row).toBeVisible();
 
   const header = page.locator("thead tr").first();
-  await page.getByRole("radio", { name: "Quarter", exact: true }).click();
+  const columns = page.getByLabel("Report columns");
+  await columns.selectOption("quarter");
   // Q2 '25 = May + Jun, partial because the window starts in May.
   await expect(header).toContainText("Q2 '25*");
   await expect(row).toContainText("300");
 
-  await page.getByRole("radio", { name: "FY", exact: true }).click();
+  await columns.selectOption("fy");
   // FY26 = Jul 2025 – Jun 2026 → only the July 300; FY25 partial = May + Jun.
   await expect(header).toContainText("FY25*");
   await expect(header).toContainText("FY26");
@@ -48,6 +50,19 @@ test("cashflow report rolls months up into quarters and financial years", async 
 
   const saved = (await (await page.request.get("/api/display-prefs")).json()) as { cashflowPeriod: string };
   expect(saved.cashflowPeriod).toBe("fy");
+
+  // Weekly columns (0.372) are bucketed by the API: Mon–Sun weeks.
+  await page.request.patch("/api/display-prefs", {
+    data: { reportsPeriodByTab: { cashflow: { from: "2025-07-01", to: "2025-07-31" } } },
+  });
+  await page.reload();
+  await page.getByLabel("Report columns").selectOption("week");
+  // 2025-07-10 is a Thursday → week of Mon 7 Jul. 1 Jul is a Tuesday, so the
+  // first week (30 Jun) is partial.
+  await expect(header).toContainText("30 Jun*");
+  await expect(header).toContainText("7 Jul");
+  await expect(header).toContainText("Avg/wk");
+  await expect(row).toContainText("300");
   await page.request.patch("/api/display-prefs", { data: { cashflowPeriod: "month" } });
   expect(pageErrors.map((e) => e.message)).toEqual([]);
 });

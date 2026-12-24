@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest";
 import type { CashflowReport } from "@/app/api/reports/cashflow/route";
-import { periodKey, periodLabel, periodRange, rollupCashflow } from "./cashflow-periods";
+import { periodKey, periodLabel, periodRange, rollupCashflow, weekKey, weekKeys } from "./cashflow-periods";
+
+describe("weeks", () => {
+  it("keys a date by the Monday on or before it", () => {
+    expect(weekKey("2026-12-24")).toBe("W2026-12-21"); // Thu
+    expect(weekKey("2026-12-21")).toBe("W2026-12-21"); // Mon
+    expect(weekKey("2026-12-27")).toBe("W2026-12-21"); // Sun
+    expect(weekKey("2026-01-01")).toBe("W2025-12-29"); // crosses the year
+  });
+
+  it("lists every overlapping week, and ranges / labels / partials resolve from the key", () => {
+    expect(weekKeys("2025-07-01", "2025-07-14")).toEqual(["W2025-06-30", "W2025-07-07", "W2025-07-14"]);
+    expect(periodRange("W2025-06-30")).toEqual({ from: "2025-06-30", to: "2025-07-06", label: "30 Jun" });
+    expect(periodRange("W2025-06-30", { from: "2025-07-01", to: "2025-07-14" }).from).toBe("2025-07-01");
+    expect(periodLabel("W2026-12-21")).toBe("21 Dec");
+    const data = { ...report(), months: ["W2025-06-30", "W2025-07-07", "W2025-07-14"] };
+    const v = rollupCashflow(data, "week", { from: "2025-07-01", to: "2025-07-14" });
+    expect([...v.partial]).toEqual(["W2025-06-30", "W2025-07-14"]);
+    expect(v.months).toEqual(data.months);
+  });
+});
 
 describe("periodKey", () => {
   it.each([

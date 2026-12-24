@@ -1,13 +1,16 @@
 // Roll the cashflow report's monthly columns up into quarters / years, either
 // calendar or Australian financial year (FY ends 30 June; FY26 = Jul 2025 –
-// Jun 2026, FY quarter 1 = Jul–Sep). The API stays monthly; the report
-// transforms the response so every downstream renderer works unchanged.
+// Jun 2026, FY quarter 1 = Jul–Sep). The API stays monthly for those; the
+// report transforms the response so every downstream renderer works
+// unchanged. Weeks don't nest in months, so for "week" the API buckets by
+// week itself (`bucket=week`, keys "W<Monday>") and no rollup is needed.
 
 import type { CashflowCategory, CashflowReport } from "@/app/api/reports/cashflow/route";
 
-export type CashflowPeriod = "month" | "quarter" | "year" | "fyQuarter" | "fy";
+export type CashflowPeriod = "week" | "month" | "quarter" | "year" | "fyQuarter" | "fy";
 
 export const CASHFLOW_PERIODS: ReadonlyArray<{ value: CashflowPeriod; label: string; avgLabel: string }> = [
+  { value: "week", label: "Week", avgLabel: "Avg/wk" },
   { value: "month", label: "Month", avgLabel: "Avg/mo" },
   { value: "quarter", label: "Quarter", avgLabel: "Avg/qtr" },
   { value: "year", label: "Year", avgLabel: "Avg/yr" },
@@ -19,6 +22,32 @@ const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Se
 const yy = (y: number) => String(y % 100).padStart(2, "0");
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** Week key for a "YYYY-MM-DD" date: "W" + the Monday on or before it. */
+export function weekKey(date: string): string {
+  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  const back = (d.getUTCDay() + 6) % 7; // Mon=0 … Sun=6
+  d.setUTCDate(d.getUTCDate() - back);
+  return `W${d.toISOString().slice(0, 10)}`;
+}
+
+/** Every week key whose week overlaps [from, to]. */
+export function weekKeys(from: string, to: string): string[] {
+  const out: string[] = [];
+  const d = new Date(`${weekKey(from).slice(1)}T00:00:00Z`);
+  const end = new Date(`${to.slice(0, 10)}T00:00:00Z`);
+  while (d <= end) {
+    out.push(`W${d.toISOString().slice(0, 10)}`);
+    d.setUTCDate(d.getUTCDate() + 7);
+  }
+  return out;
+}
+
+const addDaysIso = (iso: string, n: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
 /** FY ending year for a calendar month: Jul 2025 → FY26. */
 const fyOf = (y: number, m: number) => (m >= 7 ? y + 1 : y);
 
@@ -28,6 +57,9 @@ export function periodKey(month: string, period: CashflowPeriod): string {
   const y = Number(month.slice(0, 4));
   const m = Number(month.slice(5, 7));
   switch (period) {
+    case "week":
+      // Weeks come pre-bucketed from the API; a full date maps to its week.
+      return month.length >= 10 ? weekKey(month) : month;
     case "month":
       return month;
     case "quarter":
@@ -67,6 +99,16 @@ export function periodRange(
   key: string,
   window?: { from: string; to: string },
 ): { from: string; to: string; label: string } {
+  const wk = key.match(/^W(\d{4}-\d{2}-\d{2})$/);
+  if (wk) {
+    let from = wk[1];
+    let to = addDaysIso(wk[1], 6);
+    if (window) {
+      if (window.from > from) from = window.from;
+      if (window.to < to) to = window.to;
+    }
+    return { from, to, label: periodLabel(key) };
+  }
   const { y, m, months } = keyStart(key);
   const last = addMonthsYM(y, m, months - 1);
   const lastDay = new Date(Date.UTC(last.y, last.m, 0)).getUTCDate();
@@ -81,6 +123,7 @@ export function periodRange(
 
 export function periodLabel(key: string): string {
   let r: RegExpMatchArray | null;
+  if ((r = key.match(/^W(\d{4})-(\d{2})-(\d{2})$/))) return `${+r[3]} ${MONTH_NAMES[+r[2] - 1]}`;
   if ((r = key.match(/^(\d{4})-(\d{2})$/))) return `${MONTH_NAMES[+r[2] - 1]} '${r[1].slice(2)}`;
   if ((r = key.match(/^(\d{4})-Q([1-4])$/))) return `Q${r[2]} '${r[1].slice(2)}`;
   if ((r = key.match(/^FY(\d{2})-Q([1-4])$/))) return `Q${r[2]} FY${r[1]}`;
@@ -106,9 +149,28 @@ export interface CashflowPeriodView extends CashflowReport {
 }
 
 /** Re-key every month-keyed map in the report by period. Amounts and counts
- *  sum; each period's closing balance is its last month's. */
-export function rollupCashflow(data: CashflowReport, period: CashflowPeriod): CashflowPeriodView {
+ *  sum; each period's closing balance is its last month's. For "week" the
+ *  data must already be week-bucketed (API `bucket=week`); pass the report
+ *  window so weeks it cuts short are flagged partial. */
+export function rollupCashflow(
+  data: CashflowReport,
+  period: CashflowPeriod,
+  window?: { from: string; to: string },
+): CashflowPeriodView {
   if (period === "month") return { ...data, partial: new Set() };
+  if (period === "week") {
+    const partial = new Set(
+      window
+        ? data.months.filter((k) => {
+            if (!k.startsWith("W")) return false;
+            const full = periodRange(k);
+            const clipped = periodRange(k, window);
+            return full.from !== clipped.from || full.to !== clipped.to;
+          })
+        : [],
+    );
+    return { ...data, partial };
+  }
   const toKey = (m: string) => periodKey(m, period);
   const months: string[] = [];
   const monthsPerKey = new Map<string, number>();

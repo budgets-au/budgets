@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { weekKey, weekKeys } from "@/lib/reports/cashflow-periods";
 import { loadJointContext } from "@/lib/joint/resolve";
 import { effectiveJoint } from "@/lib/joint/effective";
 import { db } from "@/db";
@@ -124,9 +125,20 @@ export const GET = withAuth(async (request) => {
   const accountIds = parseAccountIds(searchParams);
   const { idList, accountFilter, accountFilterT } = accountIdSql(accountIds);
 
-  const months = generateMonths(from, to);
+  // Column buckets: calendar months (default; the client rolls those up
+  // into quarters / years) or Monday-start weeks keyed "W<yyyy-mm-dd>".
+  const bucket = searchParams.get("bucket") === "week" ? "week" : "month";
+  const months = bucket === "week" ? weekKeys(from, to) : generateMonths(from, to);
+  const bucketSql = (col: string) =>
+    bucket === "week"
+      ? sql.raw(`('W' || date(${col}, 'weekday 0', '-6 days'))`)
+      : sql.raw(`substr(${col}, 1, 7)`);
+  const bucketT = bucketSql("t.date");
+  const bucketD = bucketSql("date");
+  const bucketOf = (date: string) => (bucket === "week" ? weekKey(date) : date.slice(0, 7));
 
   // SQLite stores `date` as TEXT in YYYY-MM-DD form, so substr(date, 1, 7)
+  // (or, for bucket=week, 'W' || the Monday on or before the date)
   // gives the YYYY-MM bucket without needing pg's `to_char(date::date,...)`.
   // SUM/COUNT return numeric values directly under better-sqlite3 — no
   // ::float / ::int coercion needed.
@@ -140,7 +152,7 @@ export const GET = withAuth(async (request) => {
       p.name                              AS parent_name,
       gp.id                               AS grandparent_id,
       gp.name                             AS grandparent_name,
-      substr(t.date, 1, 7)                AS month,
+      ${bucketT}                AS month,
       CAST(SUM(t.amount) AS REAL)         AS total,
       COUNT(t.id)                         AS count
     FROM transactions t
@@ -150,14 +162,14 @@ export const GET = withAuth(async (request) => {
     WHERE t.date >= ${from} AND t.date <= ${to}
       ${hideTransfers ? sql`AND c.transfer_kind != 'internal'` : sql``}
       ${accountFilterT}
-    GROUP BY c.id, c.name, c.type, p.id, p.name, gp.id, gp.name, substr(t.date, 1, 7)
+    GROUP BY c.id, c.name, c.type, p.id, p.name, gp.id, gp.name, ${bucketT}
     ORDER BY c.type DESC, c.name, month
   `);
 
   // Uncategorised income (positive amounts, no category)
   const uncatIncome = await db.all(sql`
     SELECT
-      substr(date, 1, 7)            AS month,
+      ${bucketD}            AS month,
       CAST(SUM(amount) AS REAL)     AS total,
       COUNT(id)                     AS count
     FROM transactions
@@ -165,13 +177,13 @@ export const GET = withAuth(async (request) => {
       AND date >= ${from} AND date <= ${to}
       ${hideTransfers ? sql`AND transfer_pair_id IS NULL` : sql``}
       ${accountFilter}
-    GROUP BY substr(date, 1, 7)
+    GROUP BY ${bucketD}
   `);
 
   // Uncategorised expenses (negative amounts, no category)
   const uncatExpenses = await db.all(sql`
     SELECT
-      substr(date, 1, 7)            AS month,
+      ${bucketD}            AS month,
       CAST(SUM(amount) AS REAL)     AS total,
       COUNT(id)                     AS count
     FROM transactions
@@ -179,7 +191,7 @@ export const GET = withAuth(async (request) => {
       AND date >= ${from} AND date <= ${to}
       ${hideTransfers ? sql`AND transfer_pair_id IS NULL` : sql``}
       ${accountFilter}
-    GROUP BY substr(date, 1, 7)
+    GROUP BY ${bucketD}
   `);
 
   // Joint groups × month. Same window, account and transfer filters as the
@@ -201,7 +213,7 @@ export const GET = withAuth(async (request) => {
       t.joint_split                   AS joint_split,
       t.joint_opt_out                 AS joint_opt_out,
       t.category_id                   AS category_id,
-      substr(t.date, 1, 7)            AS month,
+      ${bucketT}            AS month,
       CAST(SUM(t.amount) AS REAL)     AS total,
       COUNT(t.id)                     AS count
     FROM transactions t
@@ -215,7 +227,7 @@ export const GET = withAuth(async (request) => {
           : sql``
       }
       ${accountFilterT}
-    GROUP BY t.joint_group_id, t.joint_split, t.joint_opt_out, t.category_id, substr(t.date, 1, 7)
+    GROUP BY t.joint_group_id, t.joint_split, t.joint_opt_out, t.category_id, ${bucketT}
   `)) as Array<{
           joint_group_id: string | null;
           joint_split: number | null;
@@ -359,12 +371,12 @@ export const GET = withAuth(async (request) => {
   // movement, transfers included.
   const monthlyNets = await db.all(sql`
     SELECT
-      substr(date, 1, 7)            AS month,
+      ${bucketD}            AS month,
       CAST(SUM(amount) AS REAL)     AS net
     FROM transactions
     WHERE date >= ${from} AND date <= ${to}
     ${accountFilter}
-    GROUP BY substr(date, 1, 7)
+    GROUP BY ${bucketD}
   `);
 
   // Budgets and non-budget schedules both live in scheduled_transactions —
@@ -475,7 +487,7 @@ export const GET = withAuth(async (request) => {
       // count only the source leg into the category's per-month bucket —
       // otherwise the Plan column shows 2× the actual amount.
       if (s.accountId && e.accountId !== s.accountId) continue;
-      const month = e.date.slice(0, 7);
+      const month = bucketOf(e.date);
       monthMap[month] = (monthMap[month] ?? 0) + Math.abs(parseFloat(e.amount));
     }
     scheduledByCategoryByMonth.set(s.categoryId, monthMap);
@@ -494,7 +506,9 @@ export const GET = withAuth(async (request) => {
   for (const b of budgetSchedules) {
     if (!b.categoryId) continue;
     const monthsPerPeriod = (FREQ_MONTHS_PER_PERIOD[b.frequency] ?? 1) * (b.interval || 1);
-    const perMonthShare = Math.abs(parseFloat(b.amount)) / monthsPerPeriod;
+    // Weekly columns get a week's worth of the monthly share (12/52).
+    const perMonthShare =
+      (Math.abs(parseFloat(b.amount)) / monthsPerPeriod) * (bucket === "week" ? 12 / 52 : 1);
     const map = budgetByCategoryByMonth.get(b.categoryId) ?? {};
     for (const m of months) map[m] = (map[m] ?? 0) + perMonthShare;
     budgetByCategoryByMonth.set(b.categoryId, map);

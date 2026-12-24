@@ -1455,7 +1455,7 @@ function TotalsRow({
 /** One line of the Joint section. Same column layout as TotalsRow, lighter
  *  styling; values are signed like the bank (spending in parentheses). */
 function JointRow({
-  label, title, months, values, thisMonth, strong, indent, plain, emphasis,
+  label, title, months, values, thisMonth, strong, indent, plain, emphasis, grandTotal,
 }: {
   label: ReactNode;
   title?: string;
@@ -1466,8 +1466,10 @@ function JointRow({
   indent?: boolean;
   /** Category breakdown line: normal text, lighter rule. */
   plain?: boolean;
-  /** The Split line: medium weight. */
+  /** Medium-weight line. */
   emphasis?: boolean;
+  /** The section's closing Total share line: heavy rule, bold. */
+  grandTotal?: boolean;
 }) {
   const opts = useColOpts();
   const total = Math.round(Object.values(values).reduce((s, v) => s + v, 0) * 100) / 100;
@@ -1476,8 +1478,8 @@ function JointRow({
   return (
     <tr
       className={cn(
-        plain ? "border-t border-border/30" : "border-t border-border/60",
-        strong || emphasis ? "font-medium" : plain ? "" : "text-muted-foreground",
+        grandTotal ? "border-t-2 border-border font-semibold" : plain ? "border-t border-border/30" : "border-t border-border/60",
+        grandTotal ? "" : strong || emphasis ? "font-medium" : plain ? "" : "text-muted-foreground",
       )}
     >
       <td
@@ -2243,8 +2245,9 @@ export function CashflowReport({
           )}
 
           {/* ── JOINT ── per group: the full amount (already in the totals
-              above) titled with the head count, the categories it comes
-              from, and the operator's share (Σ amount ÷ people). */}
+              above) titled with the head count and the categories it comes
+              from; then ONE "Total share" row across every group (Σ each
+              amount ÷ its people). No per-group share subtotals. */}
           {showJoint && jointGroups.length > 0 && (
             <>
               <SectionHeader label="Joint (excluded from totals)" cols={totalCols} />
@@ -2278,9 +2281,19 @@ export function CashflowReport({
                       />
                     );
                   })}
-                  <JointRow label="Share" title="Your share: each amount ÷ the number of people" months={months} values={j.shareByMonth} thisMonth={thisMonth} indent emphasis />
                 </Fragment>
               ))}
+              <JointRow
+                label="Total share"
+                title="Your share across all joint groups: each amount ÷ its number of people"
+                months={months}
+                values={jointGroups.reduce<Record<string, number>>((acc, j) => {
+                  for (const [m, v] of Object.entries(j.shareByMonth)) acc[m] = Math.round(((acc[m] ?? 0) + v) * 100) / 100;
+                  return acc;
+                }, {})}
+                thisMonth={thisMonth}
+                grandTotal
+              />
             </>
           )}
 

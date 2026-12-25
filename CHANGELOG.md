@@ -9,6 +9,16 @@ The canonical version pointer lives in `src/lib/version.ts`
 bumped on each release — it stays pinned so the Docker layer that
 runs `npm ci` survives version bumps and rebuilds in seconds.
 
+## 0.375.0 — 2026-12-26
+
+### Fixed
+- **Cash Flow report: joint amounts were all red.** Joint rows used the
+  report's net style (negatives in red parentheses, positives green).
+  They now use the same style as the expense rows above: spending
+  shows as a plain positive amount in the normal text colour, and
+  money in (e.g. a sublet's rent) shows in parentheses. This applies
+  to the month, Total and Avg columns.
+
 ## 0.374.0 — 2026-12-24
 
 ### Changed

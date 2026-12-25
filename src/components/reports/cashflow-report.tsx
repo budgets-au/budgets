@@ -1452,8 +1452,9 @@ function TotalsRow({
   );
 }
 
-/** One line of the Joint section. Same column layout as TotalsRow, lighter
- *  styling; values are signed like the bank (spending in parentheses). */
+/** One line of the Joint section. Same column layout and number style as
+ *  the expense rows: spending reads as a plain positive amount (sign
+ *  flipped, no red/green); money in shows in parentheses. */
 function JointRow({
   label, title, months, values, thisMonth, strong, indent, plain, emphasis, grandTotal,
 }: {
@@ -1492,14 +1493,14 @@ function JointRow({
         months.map((m) => (
           <Fragment key={m}>
             {opts.showPlan && <td className={`px-2 py-1.5 border-l border-border ${m === thisMonth ? "bg-indigo-500/10 print:bg-transparent" : ""}`} />}
-            <AmountCell value={values[m]} colHighlight={m === thisMonth} mode="net" borderLeft={!opts.showPlan} />
+            <AmountCell value={values[m]} colHighlight={m === thisMonth} negate borderLeft={!opts.showPlan} />
             {opts.showDiff && <td className={`px-2 py-1.5 bg-muted/40 border-l border-border ${m === thisMonth ? "bg-indigo-500/10 print:bg-transparent" : ""}`} />}
             {opts.showCounts && <td className={`px-2 py-1.5 ${m === thisMonth ? "bg-indigo-500/10 print:bg-transparent" : ""}`} />}
           </Fragment>
         ))}
-      <AmountCell value={total} mode="net" computed />
+      <AmountCell value={total} negate computed />
       {opts.showCounts && <td className="px-2 py-1.5 bg-muted/40 border-l border-border" />}
-      {opts.showAvg && <AmountCell value={avg} mode="net" muted computed />}
+      {opts.showAvg && <AmountCell value={avg} negate muted computed />}
       {opts.showPlan && dash}
       {opts.showDiff && dash}
     </tr>
